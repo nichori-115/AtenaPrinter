@@ -6,6 +6,7 @@ struct AtenaPrinterApp: App {
     @StateObject private var store = Store()
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
+        ZipLookup.shared.start()
         DispatchQueue.main.async { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
     var body: some Scene {

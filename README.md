@@ -17,7 +17,7 @@ Inspired by [mcre/address-printing-on-jp-postcards](https://github.com/mcre/addr
 - **縦書き**: numbers become kanji (1→一), hyphens become a vertical ー, and small kana and punctuation are adjusted for vertical writing
 - **Three steps**: ① 宛先 → ② 差出人 → ③ 印刷
 - **宛先**: import from the Mac Contacts app (spouse and children from 関係 become 連名), or from CSV. Per-address 「今年は送る」 and 「喪中」 switches. Warnings for missing information
-- **郵便番号 → 住所**: uses Japan Post's postal code data (about 2MB, free), downloaded automatically on first launch, and works offline after that. Until it has downloaded, the macOS map service fills in down to the city/ward
+- **郵便番号 → 住所**: 郵便番号を編集したときだけ、Mac 内で検索し、空欄の住所を補います。郵便番号や住所を Apple などに送信しません。初回起動時と毎年10月1日以降の最初の起動時に、日本郵便の全国データ（約2 MB）を取得します。初回の「準備中」は手入力できます。取得に失敗すると間隔を延ばしながら3回再試行し、以前のデータがあれば引き続き使用します。
 - **差出人**: as many sender patterns as you like (家族 / 自分だけ / 実家 …), each recipient can pick one, and the default applies otherwise
 - **印刷**: a guided test print → position offset → final print. PDF output with one vector page per card at 100×148mm (handy for convenience-store printing)
 

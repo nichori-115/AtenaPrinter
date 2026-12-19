@@ -4,29 +4,28 @@ import SwiftUI
 /// 郵便番号 → 住所 lookup, offline.
 ///
 /// Uses Japan Post's public data (utf_ken_all.zip, UTF-8, one line per record).
-/// The user downloads it once from inside the app; it is cached in Application Support.
+/// Only the full national file is downloaded. No lookup sends a request.
 @MainActor
 final class ZipLookup: ObservableObject {
-    static let shared = ZipLookup()
-    static let sourceURL = URL(string: "https://www.post.japanpost.jp/zipcode/utf/zip/utf_ken_all.zip")!
+    static let shared = ZipLookup(csvURL: URL.applicationSupportDirectory
+        .appending(path: "AtenaPrinter/utf_ken_all.csv"))
+    nonisolated static let sourceURL = URL(string: "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip")!
 
     enum State: Equatable { case missing, downloading, loading, ready(Int), failed(String) }
     @Published private(set) var state: State = .missing
     private var table: [String: String] = [:]
 
-    private var dir: URL {
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("AtenaPrinter", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }
-    private var csvURL: URL { dir.appendingPathComponent("utf_ken_all.csv") }
+    private let csvURL: URL
+    private let fetch: () async throws -> Data
+    private let wait: (Int) async throws -> Void
+    private var work: Task<Void, Never>?
+    var isReady: Bool { !table.isEmpty }
 
-    var isReady: Bool { if case .ready = state { return true } else { return false } }
-
-    private init() {
-        // Japan Post data (~2MB, free, no copyright claimed) is the primary source.
-        if FileManager.default.fileExists(atPath: csvURL.path) { load() } else { download() }
+    init(csvURL: URL, fetch: @escaping () async throws -> Data = ZipLookup.downloadCSV,
+         wait: @escaping (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        self.csvURL = csvURL
+        self.fetch = fetch
+        self.wait = wait
     }
 
     enum Match: Equatable { case incomplete, unavailable, notFound, found(String) }
@@ -39,58 +38,108 @@ final class ZipLookup: ObservableObject {
         return table[key].map(Match.found) ?? .notFound
     }
 
-    func download() {
-        state = .downloading
-        let dest = csvURL, dir = self.dir
-        Task.detached {
-            do {
-                let (tmp, resp) = try await URLSession.shared.download(from: Self.sourceURL)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                let zip = dir.appendingPathComponent("utf_ken_all.zip")
-                try? FileManager.default.removeItem(at: zip)
-                try FileManager.default.moveItem(at: tmp, to: zip)
-                // macOS ships /usr/bin/unzip; extract the single CSV to stdout.
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-                p.arguments = ["-p", zip.path]
-                let pipe = Pipe(); p.standardOutput = pipe
-                try p.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                guard p.terminationStatus == 0, !data.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-                try data.write(to: dest, options: .atomic)
-                try? FileManager.default.removeItem(at: zip)
-                await MainActor.run { self.load() }
-            } catch {
-                await MainActor.run { self.state = .failed("ダウンロードに失敗しました: \(error.localizedDescription)") }
-            }
+    /// Each season starts October 1 in Japan, including launches after New Year.
+    nonisolated static func needsRefresh(saved: Date, now: Date) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        func season(_ date: Date) -> Int {
+            calendar.component(.year, from: date) - (calendar.component(.month, from: date) < 10 ? 1 : 0)
         }
+        return saved > now || season(saved) != season(now)
     }
 
-    private func load() {
-        state = .loading
-        let url = csvURL
-        Task.detached {
-            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            let t = Self.parse(text)
-            await MainActor.run {
-                self.table = t
-                self.state = t.isEmpty ? .failed("郵便番号データを読み込めませんでした") : .ready(t.count)
+    @discardableResult
+    func start(force: Bool = false) -> Task<Void, Never> {
+        if let work { return work }
+        let task = Task {
+            defer { work = nil }
+            if !isReady {
+                state = .loading
+                if let cached = try? await Self.load(csvURL) { table = cached }
             }
+            if !force, isReady,
+               let saved = try? csvURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               !Self.needsRefresh(saved: saved, now: Date()) {
+                state = .ready(table.count)
+                return
+            }
+            state = .downloading
+            for delay in [0, 5, 30, 180] {
+                do {
+                    try Task.checkCancellation()
+                    if delay > 0 { try await wait(delay) }
+                    let data = try await fetch()
+                    table = try await Self.install(data, at: csvURL)
+                    state = .ready(table.count)
+                    return
+                } catch {
+                    if Task.isCancelled || error is CancellationError {
+                        state = isReady ? .ready(table.count) : .missing
+                        return
+                    }
+                }
+            }
+            state = .failed(isReady ? "更新に失敗しました。取得済みのデータを使用します。" : "取得に失敗しました。")
         }
+        work = task
+        return task
+    }
+
+    func cancel() { work?.cancel() }
+
+    nonisolated static func downloadCSV() async throws -> Data {
+        let (zip, response) = try await URLSession.shared.download(from: sourceURL)
+        defer { try? FileManager.default.removeItem(at: zip) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-p", zip.path, "utf_ken_all.csv"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let reader = pipe.fileHandleForReading
+        defer { try? reader.close() }
+        var data = Data()
+        while let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty {
+            try Task.checkCancellation()
+            data.append(chunk)
+            guard data.count <= 40_000_000 else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+        return data
+    }
+
+    nonisolated private static func load(_ url: URL) async throws -> [String: String] {
+        try parse(Data(contentsOf: url))
+    }
+
+    nonisolated private static func install(_ data: Data, at url: URL) async throws -> [String: String] {
+        let parsed = try parse(data)
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        return parsed
     }
 
     /// Parse KEN_ALL (UTF-8 edition). Columns: 0 団体コード, 2 郵便番号, 6 都道府県, 7 市区町村, 8 町域.
-    nonisolated static func parse(_ text: String) -> [String: String] {
+    nonisolated static func parse(_ data: Data) throws -> [String: String] {
+        guard let text = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
         var t: [String: String] = [:]
         t.reserveCapacity(130_000)
         for line in text.split(whereSeparator: \.isNewline) {
+            try Task.checkCancellation()
             let f = line.split(separator: ",", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) }
-            guard f.count > 8, f[2].count == 7 else { continue }
-            if t[f[2]] != nil { continue }   // several towns share a code: keep the first, it's what most people mean
-            t[f[2]] = f[6] + f[7] + cleanTown(f[8])
+            guard f.count == 15 else { throw CocoaError(.fileReadCorruptFile) }
+            func field(_ i: Int) -> String { f[i].trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) }
+            let code = field(2), prefecture = field(6), city = field(7), town = field(8)
+            guard code.utf8.count == 7, code.utf8.allSatisfy({ (48...57).contains($0) }),
+                  !prefecture.isEmpty, !city.isEmpty, !town.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            if t[code] == nil { t[code] = prefecture + city + cleanTown(town) }
         }
+        // The nationwide dataset has ~120k distinct codes. Reject partial files and monthly deltas.
+        guard t.count >= 100_000 else { throw CocoaError(.fileReadCorruptFile) }
         return t
     }
 
@@ -125,7 +174,9 @@ struct ZipAddressFields: View {
             }
         }
         if !zip.isReady {
-            if case .failed = zip.state {
+            if zip.state == .missing {
+                Text("郵便番号データは未取得です。").font(.caption).foregroundStyle(.secondary)
+            } else if case .failed = zip.state {
                 Text("郵便番号データを取得できませんでした。住所は手で入力してください。")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
@@ -166,15 +217,17 @@ struct ZipDataSettingRow: View {
                 Group {
                     switch zip.state {
                     case .missing: Text("未取得")
-                    case .downloading, .loading: Text("準備中…")
+                    case .downloading, .loading: Text(zip.isReady ? "更新中（取得済みのデータを使用中）" : "準備中")
                     case .ready(let n): Text("取得済み（\(n)件）：ネットなしで住所を入力できます")
                     case .failed(let msg): Text(msg).foregroundStyle(.red)
                     }
                 }.font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if case .downloading = zip.state {} else if case .loading = zip.state {} else {
-                Button(zip.isReady ? "更新" : "取得する") { zip.download() }
+            if zip.state == .downloading {
+                Button("キャンセル") { zip.cancel() }
+            } else if zip.state != .loading {
+                Button(zip.isReady ? "更新" : "取得する") { zip.start(force: true) }
             }
         }
     }
