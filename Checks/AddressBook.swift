@@ -3,6 +3,23 @@ import Foundation
 @main
 enum AddressBookChecks {
     static func main() throws {
+        let decoder = JSONDecoder()
+        let legacyNames = Data(#"{"givenNames":["太郎","花子","花子"]}"#.utf8)
+        var sender = try decoder.decode(Sender.self, from: legacyNames)
+        let removed = sender.givenNames[1].id
+        let kept = sender.givenNames[2].id
+        precondition(removed != kept)
+        sender.givenNames.removeAll { $0.id == removed }
+        sender.givenNames[textFor: removed] = "遅延入力"
+        precondition(sender.givenNames[textFor: removed].isEmpty)
+        precondition(sender.givenNames[textFor: kept] == "花子")
+        sender.givenNames[textFor: kept] = "次郎"
+        let encoded = try JSONEncoder().encode(sender.givenNames)
+        let strings = try decoder.decode([String].self, from: encoded)
+        precondition(strings == ["太郎", "次郎"])
+        let decoded = try decoder.decode(Recipient.self, from: JSONEncoder().encode(Recipient.sample))
+        precondition(decoded.givenNames == Recipient.sample.givenNames)
+
         let label = "仕事, \"本社\""
         let original = Sender(label: label)
         let restored = Sender(label: label)

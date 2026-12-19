@@ -10,7 +10,7 @@ struct Sender: Identifiable, Codable, Hashable {
     var address1 = ""
     var address2 = ""
     var lastName = ""
-    var givenNames: [String] = [""]
+    var givenNames = [GivenName()]
 }
 
 extension Sender {
@@ -25,7 +25,8 @@ extension Sender {
         address1 = try c.decodeIfPresent(String.self, forKey: .address1) ?? ""
         address2 = try c.decodeIfPresent(String.self, forKey: .address2) ?? ""
         lastName = try c.decodeIfPresent(String.self, forKey: .lastName) ?? ""
-        givenNames = try c.decodeIfPresent([String].self, forKey: .givenNames) ?? [""]
+        givenNames = try c.decodeIfPresent([GivenName].self, forKey: .givenNames) ?? [GivenName()]
+        if givenNames.isEmpty { givenNames = [GivenName()] }
     }
 }
 
