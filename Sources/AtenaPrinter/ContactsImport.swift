@@ -78,6 +78,7 @@ enum ContactsImporter {
 struct ContactsImportSheet: View {
     @EnvironmentObject var store: Store
     @Binding var isPresented: Bool
+    let onImport: (Recipient.ID) -> Void
     @StateObject private var vm = ContactsImportModel()
 
     var body: some View {
@@ -108,7 +109,7 @@ struct ContactsImportSheet: View {
                         new.removeAll { existing.contains($0.dedupKey) }
                     }
                     store.recipients.append(contentsOf: new)
-                    vm.lastImported = new.count
+                    if let first = new.first { onImport(first.id) }
                     isPresented = false
                 }
                 .keyboardShortcut(.defaultAction)
@@ -131,7 +132,6 @@ final class ContactsImportModel: ObservableObject {
     @Published var includeRelations = true
     @Published var skipDuplicates = true
     @Published var preview: [Recipient] = []
-    var lastImported = 0
 
     func load() async {
         guard await ContactsImporter.requestAccess() else { state = .denied; return }
