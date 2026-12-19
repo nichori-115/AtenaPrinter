@@ -108,7 +108,7 @@ struct PostcardView: View {
 
         let block = NameBlock(lastName: recipient.lastName, given: recipient.givenNames,
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
-        drawNames(ctx, s, block, centerX: 50, top: 30, bottom: 118, maxFont: 11,
+        drawNames(ctx, s, block, centerX: 50, top: 30, bottom: 118, maxFont: 10,
                   maxWidth: sender.enabled ? 32 : 34, leftLimit: sender.enabled ? 39 : 12,
                   colRatio: block.count == 2 ? 1.25 : 1.30, isSender: false)
     }

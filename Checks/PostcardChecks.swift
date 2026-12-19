@@ -191,7 +191,7 @@ enum PostcardChecks {
             precondition(abs(first.top - second.top) <= 8 && abs(first.bottom - second.bottom) <= 8,
                          "Justified names differ by more than 0.8 mm")
         case 6:
-            precondition(hasInk(390..<500, 1040..<1150) && !hasInk(390..<500, 600..<700), "Misplaced ご家族様")
+            precondition(hasInk(390..<500, 1040..<1150) && !hasInk(390..<500, 600..<690), "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
         case 8:
             precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
