@@ -14,6 +14,9 @@ enum Postcard {
     static let senderZipX: [CGFloat] = [5.5, 9.5, 13.5, 18.5, 22.5, 26.5, 30.5]
     static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
     static let senderBottom = senderZipTop - 2.5
+
+    // With a 16 mm name block, leave 10 mm on the left and room before the recipient at 40 mm.
+    static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 3 : 0 }
 }
 
 struct PostcardView: View {
@@ -162,20 +165,25 @@ struct PostcardView: View {
         let font = settings.fontName
         drawZip(ctx, sender.postalCode, boxes: Postcard.senderZipX, top: Postcard.senderZipTop,
                 w: Postcard.senderZipW, h: Postcard.senderZipH, fontMM: 4.2, s)
-        let a1 = Vertical.prepareAddress(sender.address1)
-        let a2 = Vertical.prepareAddress(sender.address2)
-        let top: CGFloat = 68, bottom = Postcard.senderBottom
-        let af = min(3.4, (bottom - top) / CGFloat(max(1, a1.count)))
-        Vertical.drawColumn(ctx, a1, x: 32 * s, top: top * s, fontSize: af * s, pitch: af * s, fontName: font)
-        if !a2.isEmpty {
-            let top2 = top + af * 2
-            let size = min(af, (bottom - top2) / CGFloat(a2.count))
-            Vertical.drawColumn(ctx, a2, x: 27.5 * s, top: top2 * s, fontSize: size * s, pitch: size * s, fontName: font)
+        func drawAddress(shift: CGFloat) {
+            let a1 = Vertical.prepareAddress(sender.address1)
+            let a2 = Vertical.prepareAddress(sender.address2)
+            let top: CGFloat = 68, bottom = Postcard.senderBottom
+            let af = min(3.4, (bottom - top) / CGFloat(max(1, a1.count)))
+            Vertical.drawColumn(ctx, a1, x: (32 + shift) * s, top: top * s, fontSize: af * s, pitch: af * s, fontName: font)
+            if !a2.isEmpty {
+                let top2 = top + af * 2
+                let size = min(af, (bottom - top2) / CGFloat(a2.count))
+                Vertical.drawColumn(ctx, a2, x: (27.5 + shift) * s, top: top2 * s, fontSize: size * s, pitch: size * s, fontName: font)
+            }
         }
         let given = sender.givenNames.filter { !$0.isEmpty }
         if !sender.lastName.isEmpty || !given.isEmpty {
+            let center: CGFloat = given.count > 1 ? 15 : 17
             drawNames(ctx, s, lastName: sender.lastName, given: given, honorific: "",
-                      centerX: given.count > 1 ? 15 : 17, top: 80, bottom: bottom, maxFont: 5.5, maxWidth: 16, font: font)
+                      centerX: center + Postcard.senderShift(for: given.count), top: 80, bottom: Postcard.senderBottom,
+                      maxFont: 5.5, maxWidth: 16, font: font)
         }
+        drawAddress(shift: Postcard.senderShift(for: given.count))
     }
 }
