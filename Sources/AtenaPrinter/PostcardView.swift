@@ -189,7 +189,8 @@ struct PostcardView: View {
                 Vertical.drawColumn(ctx, a2, x: (27.5 + shift) * s, top: top2 * s, fontSize: size * s, pitch: size * s, fontName: font)
             }
         }
-        let given = sender.givenNames.map(\.text).filter { !$0.isEmpty }
+        var given = sender.givenNames.map(\.text).filter { !$0.isEmpty }
+        if settings.senderFamilyAbbreviation && given.count >= 4 { given = [given[0], "家族一同"] }
         if !sender.lastName.isEmpty || !given.isEmpty {
             let center: CGFloat = given.count > 1 ? 15 : 17
             drawNames(ctx, s, lastName: sender.lastName, given: given, honorific: "",

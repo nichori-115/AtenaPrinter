@@ -323,6 +323,7 @@ struct PrintStep: View {
                             Text("真ん中").tag(SingleCharPosition.center)
                         }
                         Toggle("連名4人以上は「ご家族様」にまとめる", isOn: $store.settings.familyAbbreviation)
+                        Toggle("差出人4人以上は「家族一同」にまとめる", isOn: $store.settings.senderFamilyAbbreviation)
                         Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
                         ZipDataSettingRow()
                     }
