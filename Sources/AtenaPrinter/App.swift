@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import UniformTypeIdentifiers
 
 @main
 struct AtenaPrinterApp: App {
@@ -11,8 +10,11 @@ struct AtenaPrinterApp: App {
     }
     var body: some Scene {
         WindowGroup("年賀状 宛名印刷") {
-            ContentView().environmentObject(store).frame(minWidth: 1040, minHeight: 680)
+            ContentView().environmentObject(store)
+                .tint(Color(red: 0.74, green: 0.25, blue: 0.20))
+                .frame(minWidth: 1040, minHeight: 680)
         }
+        .defaultSize(width: 1180, height: 800)
         .windowToolbarStyle(.unified)
     }
 }
@@ -33,11 +35,21 @@ enum Step: Int, CaseIterable, Identifiable {
 
 final class UIState: ObservableObject {
     @Published var step: Step = .recipients
-    @Published var selection: Recipient.ID?
+    @Published var selection: Set<Recipient.ID> = []
+    @Published var filter: RecipientFilter = .all
     @Published var search = ""
+    @Published var showsEditor = true
+    @Published var zoom: CGFloat = 1
     @Published var showContacts = false
     @Published var previewIndex = 0
     @Published var editingSenderID: UUID?
+
+    func reveal(_ id: Recipient.ID) {
+        filter = .all
+        search = ""
+        selection = [id]
+        showsEditor = true
+    }
 }
 
 // MARK: - Root
@@ -62,141 +74,13 @@ struct ContentView: View {
                 .pickerStyle(.segmented).frame(width: 340)
             }
         }
-        .sheet(isPresented: $ui.showContacts) { ContactsImportSheet(isPresented: $ui.showContacts) }
-        .onAppear { if ui.selection == nil { ui.selection = store.recipients.first?.id } }
+        .sheet(isPresented: $ui.showContacts) {
+            ContactsImportSheet(isPresented: $ui.showContacts, onImport: ui.reveal)
+        }
     }
 }
 
 // MARK: - ① 宛先
-
-struct RecipientsStep: View {
-    @EnvironmentObject var store: Store
-    @ObservedObject var ui: UIState
-
-    private var rows: [Recipient] {
-        let q = ui.search.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return store.recipients }
-        return store.recipients.filter { ($0.displayName + $0.address1 + $0.address2 + $0.postalCode).contains(q) }
-    }
-
-    var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("名前・住所で検索", text: $ui.search).textFieldStyle(.plain)
-                }
-                .padding(8).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7)).padding(10)
-
-                if store.recipients.isEmpty {
-                    EmptyRecipients(ui: ui)
-                } else {
-                    Table(rows, selection: $ui.selection) {
-                        TableColumn("送る") { r in
-                            Toggle("", isOn: store.binding(r.id, \.selected)).labelsHidden()
-                        }.width(36)
-                        TableColumn("お名前") { r in
-                            HStack(spacing: 4) {
-                                Text(r.displayName.trimmingCharacters(in: .whitespaces).isEmpty ? "(未入力)" : r.displayName)
-                                if r.isMourning { Tag("喪中", .gray) }
-                            }
-                            .foregroundStyle(r.isMourning || !r.selected ? .secondary : .primary)
-                        }
-                        TableColumn("住所") { r in
-                            Text(r.address1 + r.address2).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        TableColumn("状態") { r in
-                            if let p = r.problem { Tag(p, .orange) }
-                        }.width(90)
-                    }
-                }
-
-                Divider()
-                HStack(spacing: 10) {
-                    Button { add() } label: { Label("宛先を追加", systemImage: "plus") }
-                    Menu {
-                        Button("Macの連絡先から取り込む…") { ui.showContacts = true }
-                        Button("CSVファイルから取り込む…") { importCSV() }
-                        Divider()
-                        Button("CSVに書き出す (バックアップ)…") { exportCSV() }
-                    } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
-                    .fixedSize()
-                    Spacer()
-                    Text("送る \(store.printTargets.count)枚 / 全\(store.recipients.count)件")
-                        .foregroundStyle(.secondary).monospacedDigit()
-                }
-                .padding(10)
-            }
-            .frame(minWidth: 400, idealWidth: 440)
-
-            Group {
-                if let idx = store.recipients.firstIndex(where: { $0.id == ui.selection }) {
-                    HStack(alignment: .top, spacing: 16) {
-                        RecipientEditor(recipient: $store.recipients[idx], senders: store.senders, defaultSender: store.defaultSender, onDelete: { delete(idx) })
-                            .frame(minWidth: 300, maxWidth: 380)
-                        PostcardView(recipient: store.recipients[idx], sender: store.sender(for: store.recipients[idx]), settings: store.settings)
-                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                            .frame(width: 230)
-                            .padding(.top, 16)
-                    }
-                    .padding(.trailing, 16)
-                } else {
-                    Text("宛先を選ぶと、ここで編集できます").foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .frame(minWidth: 580, maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func add() {
-        let r = Recipient()
-        store.recipients.append(r); ui.selection = r.id; ui.search = ""
-    }
-    private func delete(_ idx: Int) {
-        store.recipients.remove(at: idx)
-        ui.selection = store.recipients.indices.contains(idx) ? store.recipients[idx].id : store.recipients.last?.id
-    }
-    private func importCSV() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
-        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
-        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) ?? ""
-        let new = CSVImporter.recipients(from: text)
-        store.recipients.append(contentsOf: new)
-        ui.selection = new.first?.id ?? ui.selection
-    }
-    private func exportCSV() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "年賀状住所録.csv"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? CSVImporter.export(store.recipients).data(using: .utf8)?.write(to: url, options: .atomic)
-    }
-}
-
-struct EmptyRecipients: View {
-    @ObservedObject var ui: UIState
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "person.2.crop.square.stack").font(.system(size: 44)).foregroundStyle(.secondary)
-            Text("まず宛先を用意しましょう").font(.title3).bold()
-            Text("Macの連絡先から取り込むのがいちばん簡単です。\n下の「宛先を追加」で1件ずつ入力もできます。")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Button("連絡先から取り込む…") { ui.showContacts = true }.controlSize(.large).buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-struct Tag: View {
-    var text: String; var color: Color
-    init(_ text: String, _ color: Color) { self.text = text; self.color = color }
-    var body: some View {
-        Text(text).font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 1)
-            .background(color.opacity(0.18), in: Capsule()).foregroundStyle(color)
-    }
-}
 
 struct RecipientEditor: View {
     @Binding var recipient: Recipient
@@ -248,9 +132,8 @@ struct RecipientEditor: View {
                 }
             }
             Section {
-                Toggle("今年は送る", isOn: $recipient.selected)
-                Toggle("喪中（今年は送らない）", isOn: Binding(
-                    get: { recipient.isMourning }, set: { recipient.mourning = $0 ? true : nil }))
+                Toggle("今年は送る", isOn: $recipient.isSending).disabled(recipient.isMourning)
+                Toggle("喪中（今年は送らない）", isOn: $recipient.isMourning)
                 Button("この宛先を削除", role: .destructive, action: onDelete).buttonStyle(.borderless)
             }
         }
@@ -328,7 +211,7 @@ struct SenderStep: View {
             .frame(width: 420)
 
             VStack {
-                PostcardView(recipient: store.recipients.first(where: { $0.id == ui.selection }) ?? store.recipients.first ?? .sample,
+                PostcardView(recipient: store.recipients.first(where: { ui.selection.contains($0.id) }) ?? store.recipients.first ?? .sample,
                              sender: sender.wrappedValue, settings: store.settings)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                     .frame(maxWidth: 380)

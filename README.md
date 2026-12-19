@@ -3,7 +3,11 @@
 A native SwiftUI app for macOS that prints the address side (あて名面) of Japanese postcards, with an emphasis on clean **連名** layout.
 Inspired by [mcre/address-printing-on-jp-postcards](https://github.com/mcre/address-printing-on-jp-postcards).
 
-![宛先](screenshots/1-recipients.png)
+## 宛先画面の使い方
+- 左の一覧を「すべて」「送る」「喪中」「要確認」で絞り込み、名前・住所・郵便番号で検索できます。絞り込みは表示だけに適用され、印刷対象は変わりません。
+- 一覧にフォーカスがあるときは ↑ ↓、プレビュー下の ‹ › でも前後の宛先に移動できます。虫眼鏡で拡大・縮小し、倍率をクリックすると全体表示に戻ります。
+- 右の編集パネルはツールバーのボタンまたは ⌥⌘I で開閉できます。⌘クリック・Shiftクリックで複数選択するか、「すべて選択」で表示中の宛先を選ぶと、一括変更できます。
+- 喪中の宛先は「送る」「送らない」の一括変更と印刷から除外されます。喪中を解除すると以前の送付設定に戻ります。
 
 ## 特徴
 - **連名**: the surname is printed once and every given name starts at the same height. Every 様 lines up on one row. Choose between 頭揃え and 均等割付, and between top or centre for one-character names. With more people the font shrinks so the names stay clear of the address and sender areas
