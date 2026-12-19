@@ -7,12 +7,16 @@ enum Postcard {
     static let mmToPt: CGFloat = 72 / 25.4
     static var sizePt: CGSize { CGSize(width: widthMM * mmToPt, height: heightMM * mmToPt) }
 
-    // Recipient postal-code boxes (left edge x, mm). Top at 12mm, 5.7×8mm.
-    static let zipBoxesX: [CGFloat] = [44.0, 51.0, 58.0, 65.6, 72.4, 79.2, 86.0]
+    // Japan Post 郵便番号・バーコードマニュアル, Fig. 2: inner edges, 8 mm right margin.
+    static let zipBoxesX: [CGFloat] = [44.3, 51.3, 58.3, 65.9, 72.7, 79.5, 86.3]
     static let zipTop: CGFloat = 12, zipW: CGFloat = 5.7, zipH: CGFloat = 8
-    // Sender postal-code boxes.
-    static let senderZipX: [CGFloat] = [5.7, 9.7, 13.7, 18.9, 22.9, 26.9, 30.9]
-    static let senderZipTop: CGFloat = 128.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
+    // Estimated from the 2027 無地（インクジェット紙）illustration, not a JIS specification.
+    static let senderZipX: [CGFloat] = [5.5, 9.5, 13.5, 18.5, 22.5, 26.5, 30.5]
+    static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
+    static let senderBottom = senderZipTop - 2.5
+
+    // With a 16 mm name block, leave 10 mm on the left and room before the recipient at 40 mm.
+    static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 3 : 0 }
 }
 
 struct PostcardView: View {
@@ -40,13 +44,19 @@ struct PostcardView: View {
     // MARK: guides
     private func drawGuides(_ ctx: GraphicsContext, _ s: CGFloat) {
         let red = Color.red.opacity(0.6)
-        for x in Postcard.zipBoxesX {
-            ctx.stroke(Path(CGRect(x: x * s, y: Postcard.zipTop * s, width: Postcard.zipW * s, height: Postcard.zipH * s)),
-                       with: .color(red), lineWidth: 0.8)
+        for (i, x) in Postcard.zipBoxesX.enumerated() {
+            let stroke = (i < 3 ? 0.5 : 0.3) * s
+            let inner = CGRect(x: x * s, y: Postcard.zipTop * s, width: Postcard.zipW * s, height: Postcard.zipH * s)
+            ctx.stroke(Path(inner.insetBy(dx: -stroke / 2, dy: -stroke / 2)), with: .color(red), lineWidth: stroke)
         }
+        var hyphen = Path()
+        let middle = (Postcard.zipTop + Postcard.zipH / 2) * s
+        hyphen.move(to: CGPoint(x: (Postcard.zipBoxesX[2] + Postcard.zipW) * s, y: middle))
+        hyphen.addLine(to: CGPoint(x: Postcard.zipBoxesX[3] * s, y: middle))
+        ctx.stroke(hyphen, with: .color(red), lineWidth: 0.5 * s)
         for x in Postcard.senderZipX {
             ctx.stroke(Path(CGRect(x: x * s, y: Postcard.senderZipTop * s, width: Postcard.senderZipW * s, height: Postcard.senderZipH * s)),
-                       with: .color(red), lineWidth: 0.6)
+                       with: .color(red), style: StrokeStyle(lineWidth: 0.2 * s, dash: [0.8 * s, 0.4 * s]))
         }
         // stamp area
         ctx.stroke(Path(CGRect(x: 8 * s, y: 8 * s, width: 22 * s, height: 26 * s)), with: .color(red.opacity(0.5)), lineWidth: 0.6)
@@ -155,19 +165,25 @@ struct PostcardView: View {
         let font = settings.fontName
         drawZip(ctx, sender.postalCode, boxes: Postcard.senderZipX, top: Postcard.senderZipTop,
                 w: Postcard.senderZipW, h: Postcard.senderZipH, fontMM: 4.2, s)
-        let a1 = Vertical.prepareAddress(sender.address1)
-        let a2 = Vertical.prepareAddress(sender.address2)
-        let top: CGFloat = 68, bottom: CGFloat = 124
-        var af: CGFloat = 3.4
-        if CGFloat(a1.count) * af > bottom - top { af = max(2.2, (bottom - top) / CGFloat(a1.count)) }
-        Vertical.drawColumn(ctx, a1, x: 32 * s, top: top * s, fontSize: af * s, pitch: af * s, fontName: font)
-        if !a2.isEmpty {
-            Vertical.drawColumn(ctx, a2, x: 27.5 * s, top: (top + af * 2) * s, fontSize: af * s, pitch: af * s, fontName: font)
+        func drawAddress(shift: CGFloat) {
+            let a1 = Vertical.prepareAddress(sender.address1)
+            let a2 = Vertical.prepareAddress(sender.address2)
+            let top: CGFloat = 68, bottom = Postcard.senderBottom
+            let af = min(3.4, (bottom - top) / CGFloat(max(1, a1.count)))
+            Vertical.drawColumn(ctx, a1, x: (32 + shift) * s, top: top * s, fontSize: af * s, pitch: af * s, fontName: font)
+            if !a2.isEmpty {
+                let top2 = top + af * 2
+                let size = min(af, (bottom - top2) / CGFloat(a2.count))
+                Vertical.drawColumn(ctx, a2, x: (27.5 + shift) * s, top: top2 * s, fontSize: size * s, pitch: size * s, fontName: font)
+            }
         }
         let given = sender.givenNames.map(\.text).filter { !$0.isEmpty }
         if !sender.lastName.isEmpty || !given.isEmpty {
+            let center: CGFloat = given.count > 1 ? 15 : 17
             drawNames(ctx, s, lastName: sender.lastName, given: given, honorific: "",
-                      centerX: given.count > 1 ? 15 : 17, top: 80, bottom: 124, maxFont: 5.5, maxWidth: 16, font: font)
+                      centerX: center + Postcard.senderShift(for: given.count), top: 80, bottom: Postcard.senderBottom,
+                      maxFont: 5.5, maxWidth: 16, font: font)
         }
+        drawAddress(shift: Postcard.senderShift(for: given.count))
     }
 }
