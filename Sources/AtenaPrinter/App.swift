@@ -310,11 +310,14 @@ struct PrintStep: View {
 
                 Section {
                     DisclosureGroup("文字と配置の設定") {
+                        let fonts = PrintSettings.availableFonts()
                         Picker("書体", selection: $store.settings.fontName) {
-                            Text("ヒラギノ明朝").tag("Hiragino Mincho ProN")
-                            Text("游明朝").tag("YuMincho")
-                            Text("游教科書体").tag("YuKyokasho-Medium")
-                            Text("ヒラギノ角ゴ").tag("Hiragino Sans")
+                            ForEach(fonts) { font in
+                                Text(font.label).tag(font.id)
+                            }
+                            if !fonts.contains(where: { $0.id == store.settings.fontName }) {
+                                Text(store.settings.fontName).tag(store.settings.fontName)
+                            }
                         }
                         Picker("住所の数字", selection: $store.settings.addressDigits) {
                             Text("漢数字").tag(AddressDigitStyle.kanji)

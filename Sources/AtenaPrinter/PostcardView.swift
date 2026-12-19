@@ -69,8 +69,8 @@ struct PostcardView: View {
             if let v = c.wholeNumberValue { return Character(String(v)) } else { return nil }
         }
         for (i, d) in digits.prefix(boxes.count).enumerated() {
-            let t = ctx.resolve(Text(String(d)).font(.system(size: fontMM * s, weight: .regular, design: .default).monospacedDigit()))
-            ctx.draw(t, at: CGPoint(x: (boxes[i] + w / 2) * s, y: (top + h / 2) * s), anchor: .center)
+            Vertical.drawPostalDigit(ctx, d, centerX: (boxes[i] + w / 2) * s,
+                                     centerY: (top + h / 2) * s, size: fontMM * s)
         }
     }
 
@@ -78,7 +78,7 @@ struct PostcardView: View {
     private func drawRecipient(_ ctx: GraphicsContext, _ s: CGFloat) {
         let font = settings.fontName
         drawZip(ctx, recipient.postalCode, boxes: Postcard.zipBoxesX, top: Postcard.zipTop,
-                w: Postcard.zipW, h: Postcard.zipH, fontMM: 6.0, s)
+                w: Postcard.zipW, h: Postcard.zipH, fontMM: 6.5, s)
 
         let address = Vertical.tokenizeAddress(recipient.address1, digits: settings.addressDigits)
         let building = Vertical.tokenizeAddress(recipient.address2, digits: settings.addressDigits)
@@ -163,7 +163,7 @@ struct PostcardView: View {
         } else {
             p = height(f * 1.04) <= available ? f * 1.04 : f
         }
-        let balance: CGFloat = isSender ? (n >= 3 ? 0.5 : 0.65) : 0.28
+        let balance: CGFloat = isSender ? 0.88 : 0.28
         let start = top + max(0, available - height(p)) * balance
         let givenTop = start + lastLen * p + gapLastGiven * f
         let honTop = givenTop + maxGiven * p + gapGivenHon * f
@@ -199,7 +199,7 @@ struct PostcardView: View {
     // MARK: sender
     private func drawSender(_ ctx: GraphicsContext, _ s: CGFloat) {
         drawZip(ctx, sender.postalCode, boxes: Postcard.senderZipX, top: Postcard.senderZipTop,
-                w: Postcard.senderZipW, h: Postcard.senderZipH, fontMM: 4.2, s)
+                w: Postcard.senderZipW, h: Postcard.senderZipH, fontMM: 4.5, s)
         let block = NameBlock(lastName: sender.lastName, given: sender.givenNames.map(\.text).filter { !$0.isEmpty },
                               honorific: "", summary: settings.senderFamilyAbbreviation ? "家族一同" : nil)
         let large = block.count >= 3

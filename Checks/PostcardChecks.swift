@@ -8,6 +8,22 @@ enum PostcardChecks {
     static func checkAddresses() throws {
         let legacy = try JSONDecoder().decode(PrintSettings.self, from: Data("{}".utf8))
         precondition(legacy.addressDigits == .kanji)
+        let fonts = PrintSettings.availableFonts()
+        precondition(!fonts.isEmpty && fonts.allSatisfy { NSFont(name: $0.id, size: 12) != nil })
+        for (address, expected) in [
+            ("1丁目10番20号", "一丁目十番二十号"),
+            ("3丁目12番5号", "三丁目十二番五号"),
+            ("10階", "十階"),
+            ("１２丁目３４号", "十二丁目三十四号"),
+            ("01番地", "〇一番地"),
+            ("20号室", "二〇号室"),
+            ("101号室", "一〇一号室")
+        ] {
+            precondition(Vertical.tokenizeAddress(address) == expected.map(Vertical.Token.glyph), address)
+        }
+        precondition(Vertical.tokenizeAddress("Hills A棟") == [
+            .rotatedLatin("Hills"), .space(0.45), .glyph("A"), .glyph("棟")
+        ])
         precondition(Vertical.tokenizeAddress("1-12-34") == [
             .glyph("一"), .hyphen, .glyph("一"), .glyph("二"), .hyphen, .glyph("三"), .glyph("四")
         ])
@@ -85,8 +101,12 @@ enum PostcardChecks {
         settings.addressDigits = .tatechuyoko
         append(card, sender, settings)
 
+        card.address1 = "港区六本木1丁目10番20号"
+        card.address2 = "Hills A棟 20号室"
+        append(card, sender, PrintSettings())
+
         guard let output = doc.dataRepresentation(), let rendered = PDFDocument(data: output),
-              rendered.pageCount == 8 else { fatalError("Invalid combined PDF") }
+              rendered.pageCount == 9 else { fatalError("Invalid combined PDF") }
         for i in 0..<rendered.pageCount {
             guard let page = rendered.page(at: i)?.pageRef else { fatalError("Missing page") }
             checkInk(page, number: i + 1)
@@ -94,7 +114,7 @@ enum PostcardChecks {
         if CommandLine.arguments.count == 2 {
             try output.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
         }
-        print("8 postcard pages: postal codes, margins, names and address wrapping passed")
+        print("\(rendered.pageCount) postcard pages: postal codes, margins, names and addresses passed")
     }
 
     // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
@@ -120,6 +140,9 @@ enum PostcardChecks {
         for x in [443, 513, 583, 659, 727, 795, 863] {
             precondition(hasInk(x+5..<x+52, 125..<195), "Missing recipient digit")
             precondition(!hasInk(x..<x+57, 118..<123), "Printed guide or digit out of bounds")
+            let rows = (120..<200).filter { hasInk(x..<x+57, $0..<($0 + 1)) }
+            guard let top = rows.first, let bottom = rows.last else { fatalError("Missing recipient digit") }
+            precondition(abs((160 - top) - (bottom - 160)) <= 6, "Recipient digit off center")
         }
         if number == 7 {
             precondition(!hasInk(0..<390, 680..<1300), "Disabled sender printed")
@@ -153,6 +176,10 @@ enum PostcardChecks {
             precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
             precondition(hasInk(800..<824, 455..<495) && hasInk(827..<850, 455..<495), "Missing horizontal pair")
             precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
+        case 9:
+            // Hills spans the column vertically, followed by a separate upright A.
+            precondition(hasInk(805..<845, 505..<550) && hasInk(805..<845, 585..<630), "Missing rotated Hills")
+            precondition(hasInk(805..<845, 665..<705), "Missing A")
         default: break
         }
     }

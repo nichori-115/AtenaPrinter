@@ -38,7 +38,29 @@ enum AddressDigitStyle: String, Codable, CaseIterable {
     case tatechuyoko
 }
 
+struct PostcardFont: Identifiable, Hashable {
+    let id: String
+    let label: String
+}
+
 struct PrintSettings: Codable, Hashable {
+    static func availableFonts() -> [PostcardFont] {
+        let candidates = [
+            ("ヒラギノ明朝", ["Hiragino Mincho ProN", "HiraMinProN-W3"]),
+            ("游明朝", ["YuMincho", "YuMin-Medium"]),
+            ("游教科書体", ["YuKyokasho-Medium", "YuKyokasho", "YuKyokasho Yoko"]),
+            ("ヒラギノ角ゴ", ["Hiragino Sans", "HiraginoSans-W3"]),
+            ("ヒラギノ丸ゴ", ["Hiragino Maru Gothic ProN", "HiraMaruProN-W4"])
+        ]
+        var fonts: [PostcardFont] = []
+        for (label, names) in candidates {
+            if let name = names.first(where: { NSFont(name: $0, size: 12) != nil }) {
+                fonts.append(PostcardFont(id: name, label: label))
+            }
+        }
+        return fonts.isEmpty ? [PostcardFont(id: "Hiragino Mincho ProN", label: "ヒラギノ明朝")] : fonts
+    }
+
     /// Printer offset in millimetres (positive = right / down).
     var offsetX: Double = 0
     var offsetY: Double = 0

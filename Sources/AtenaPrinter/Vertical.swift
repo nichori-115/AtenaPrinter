@@ -7,16 +7,20 @@ enum Vertical {
         case glyph(Character)
         case hyphen
         case tatechuyoko(String)
+        case rotatedLatin(String)
         case space(CGFloat)
 
         var units: CGFloat {
-            if case .space(let width) = self { return width }
-            return 1
+            switch self {
+            case .space(let width): return width
+            case .rotatedLatin(let word): return max(1.2, CGFloat(word.count) * 0.56 + 0.25)
+            case .glyph, .hyphen, .tatechuyoko: return 1
+            }
         }
 
         var isDigit: Bool {
             switch self {
-            case .glyph(let c): return c.isASCII && c.isNumber || kanjiDigits.contains(c)
+            case .glyph(let c): return c.isASCII && c.isNumber || kanjiDigits.contains(c) || c == "十"
             case .tatechuyoko: return true
             default: return false
             }
@@ -25,25 +29,51 @@ enum Vertical {
 
     private static let kanjiDigits = Array("〇一二三四五六七八九")
 
-    static func tokenizeAddress(_ s: String, digits: AddressDigitStyle = .kanji) -> [Token] {
-        var tokens: [Token] = []
-        var run: [Int] = []
-        func flushDigits() {
-            if digits == .tatechuyoko && run.count == 2 {
-                tokens.append(.tatechuyoko("\(run[0])\(run[1])"))
-            } else {
-                for d in run {
-                    tokens.append(.glyph(digits == .kanji ? kanjiDigits[d] : Character(String(d))))
-                }
-            }
-            run.removeAll(keepingCapacity: true)
+    private static func addressDigit(_ c: Character) -> Int? {
+        "0123456789０１２３４５６７８９".contains(c) ? c.wholeNumberValue : nil
+    }
+
+    private static func startsWithCounter(_ suffix: ArraySlice<Character>) -> Bool {
+        switch suffix.first {
+        case "丁": return suffix.dropFirst().first == "目"
+        case "番", "階": return true
+        case "号": return suffix.dropFirst().first != "室"
+        default: return false
         }
-        for c in s {
-            if "0123456789０１２３４５６７８９".contains(c), let d = c.wholeNumberValue {
-                run.append(d)
+    }
+
+    static func tokenizeAddress(_ s: String, digits: AddressDigitStyle = .kanji) -> [Token] {
+        let chars = Array(s)
+        var tokens: [Token] = []
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            i += 1
+            if let first = addressDigit(c) {
+                var run = [first]
+                while i < chars.count, let d = addressDigit(chars[i]) {
+                    run.append(d)
+                    i += 1
+                }
+                if digits == .kanji, run.count == 2, first > 0, startsWithCounter(chars[i...]) {
+                    if first > 1 { tokens.append(.glyph(kanjiDigits[first])) }
+                    tokens.append(.glyph("十"))
+                    if run[1] > 0 { tokens.append(.glyph(kanjiDigits[run[1]])) }
+                } else if digits == .tatechuyoko && run.count == 2 {
+                    tokens.append(.tatechuyoko("\(first)\(run[1])"))
+                } else {
+                    for d in run {
+                        tokens.append(.glyph(digits == .kanji ? kanjiDigits[d] : Character(String(d))))
+                    }
+                }
                 continue
             }
-            flushDigits()
+            if c.isASCII && c.isLetter {
+                let start = i - 1
+                while i < chars.count && chars[i].isASCII && chars[i].isLetter { i += 1 }
+                tokens.append(i - start == 1 ? .glyph(c) : .rotatedLatin(String(chars[start..<i])))
+                continue
+            }
             switch c {
             case "-", "−", "－", "‐", "―": tokens.append(.hyphen)
             case " ": tokens.append(.space(0.45))
@@ -51,7 +81,6 @@ enum Vertical {
             default: tokens.append(.glyph(c))
             }
         }
-        flushDigits()
         return tokens
     }
 
@@ -87,6 +116,23 @@ enum Vertical {
         return [Array(tokens[..<split]), Array(second)]
     }
 
+    static func resolveFont(_ name: String, size: CGFloat) -> CTFont {
+        if let font = NSFont(name: name, size: size)
+            ?? NSFont(name: "Hiragino Mincho ProN", size: size)
+            ?? NSFont(name: "HiraMinProN-W3", size: size) {
+            return font as CTFont
+        }
+        return CTFontCreateWithName(name as CFString, size, nil)
+    }
+
+    static func drawPostalDigit(_ ctx: GraphicsContext, _ digit: Character, centerX: CGFloat, centerY: CGFloat,
+                                size: CGFloat) {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) as CTFont
+        ctx.withCGContext { cg in
+            drawText(String(digit), font: font, layout: .postalDigit, x: centerX, y: centerY, in: cg)
+        }
+    }
+
     static func drawColumn(_ ctx: GraphicsContext, _ text: String, x: CGFloat, top: CGFloat,
                            fontSize: CGFloat, pitch: CGFloat, fontName: String) {
         let tokens: [Token] = text.map { $0 == " " || $0 == "　" ? .space(0.85) : .glyph($0) }
@@ -109,11 +155,12 @@ enum Vertical {
             cg.setStrokeColor(NSColor.black.cgColor)
             cg.setLineWidth(fontSize * 0.065)
             cg.setLineCap(.round)
-            let font = CTFontCreateWithName(fontName as CFString, fontSize, nil)
+            let font = resolveFont(fontName, size: fontSize)
             var cursor = top
             for token in tokens {
-                let centerY = cursor + pitch / 2
-                cursor += pitch * token.units
+                let span = pitch * token.units
+                let centerY = cursor + span / 2
+                cursor += span
                 switch token {
                 case .space: continue
                 case .hyphen:
@@ -121,34 +168,46 @@ enum Vertical {
                     cg.addLine(to: CGPoint(x: x, y: centerY + fontSize * 0.28))
                     cg.strokePath()
                 case .glyph(let c):
-                    drawText(String(c), font: font, vertical: !c.isASCII, x: x, y: centerY, in: cg)
+                    drawText(String(c), font: font, layout: c.isASCII ? .horizontal : .vertical, x: x, y: centerY, in: cg)
                 case .tatechuyoko(let pair):
-                    let small = CTFontCreateWithName(fontName as CFString, fontSize * 0.68, nil)
-                    drawText(pair, font: small, vertical: false, x: x, y: centerY, maxWidth: fontSize * 0.90, in: cg)
+                    let small = resolveFont(fontName, size: fontSize * 0.68)
+                    drawText(pair, font: small, layout: .horizontal, x: x, y: centerY, maxWidth: fontSize * 0.90, in: cg)
+                case .rotatedLatin(let word):
+                    let latinFont = resolveFont(fontName, size: fontSize * 0.86)
+                    drawText(word, font: latinFont, layout: .clockwise, x: x, y: centerY, maxWidth: span * 0.92, in: cg)
                 }
             }
         }
     }
 
-    private static func drawText(_ text: String, font: CTFont, vertical: Bool, x: CGFloat, y: CGFloat,
+    private enum Layout { case vertical, horizontal, clockwise, postalDigit }
+
+    private static func drawText(_ text: String, font: CTFont, layout: Layout, x: CGFloat, y: CGFloat,
                                  maxWidth: CGFloat = .infinity, in cg: CGContext) {
         var attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): NSColor.black.cgColor
         ]
-        if vertical { attributes[NSAttributedString.Key(kCTVerticalFormsAttributeName as String)] = true }
+        if layout == .vertical { attributes[NSAttributedString.Key(kCTVerticalFormsAttributeName as String)] = true }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         cg.saveGState()
         defer { cg.restoreGState() }
         cg.textMatrix = .identity
         cg.textPosition = .zero
         cg.translateBy(x: x, y: y)
-        cg.scaleBy(x: 1, y: -1)
-        if !vertical {
+        if layout == .clockwise {
+            // Core Text's reading axis points down the column and ascenders point right.
+            cg.concatenate(CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0))
+        } else {
+            cg.scaleBy(x: 1, y: -1)
+        }
+        if layout != .vertical {
             let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
             guard !bounds.isEmpty else { return }
             if bounds.width > maxWidth { cg.scaleBy(x: maxWidth / bounds.width, y: 1) }
-            cg.translateBy(x: -bounds.midX, y: -bounds.midY)
+            // Postal digits share a baseline even when individual outlines overshoot the cap.
+            let midY = layout == .postalDigit ? CTFontGetCapHeight(font) / 2 : bounds.midY
+            cg.translateBy(x: -bounds.midX, y: -midY)
             CTLineDraw(line, cg)
             return
         }
