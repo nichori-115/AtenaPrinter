@@ -76,6 +76,19 @@ struct RecipientsStep: View {
 
     private func sidebar(rows: [Recipient]) -> some View {
         VStack(spacing: 0) {
+            HStack {
+                Button { add() } label: { Label("宛先を追加", systemImage: "plus") }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Spacer()
+                Menu {
+                    Button("Macの連絡先から取り込む…") { ui.showContacts = true }
+                    Button("CSVファイルから取り込む…") { importCSV() }
+                    Divider()
+                    Button("CSVに書き出す (バックアップ)…") { exportCSV() }
+                } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
+                .fixedSize()
+            }
+            .buttonStyle(.borderless).padding(.horizontal, 16).padding(.top, 12)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -129,19 +142,6 @@ struct RecipientsStep: View {
                     }
                 }
             }
-            Divider()
-            HStack {
-                Button { add() } label: { Label("宛先を追加", systemImage: "plus") }
-                Spacer()
-                Menu {
-                    Button("Macの連絡先から取り込む…") { ui.showContacts = true }
-                    Button("CSVファイルから取り込む…") { importCSV() }
-                    Divider()
-                    Button("CSVに書き出す (バックアップ)…") { exportCSV() }
-                } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
-                .fixedSize()
-            }
-            .buttonStyle(.borderless).padding(12)
         }
     }
 
@@ -174,7 +174,7 @@ struct EmptyRecipients: View {
         VStack(spacing: 14) {
             Image(systemName: "person.2.crop.square.stack").font(.system(size: 44)).foregroundStyle(.secondary)
             Text("まず宛先を用意しましょう").font(.title3).bold()
-            Text("Macの連絡先から取り込むのがいちばん簡単です。\n下の「宛先を追加」で1件ずつ入力もできます。")
+            Text("Macの連絡先から取り込むか、\n左上の「宛先を追加」で1件ずつ入力できます。")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button("連絡先から取り込む…") { ui.showContacts = true }.controlSize(.large).buttonStyle(.borderedProminent)
         }

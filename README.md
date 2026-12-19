@@ -4,6 +4,7 @@ A native SwiftUI app for macOS that prints the address side (あて名面) of Ja
 Inspired by [mcre/address-printing-on-jp-postcards](https://github.com/mcre/address-printing-on-jp-postcards).
 
 ## 宛先画面の使い方
+- 左上の「宛先を追加」（⇧⌘N）で1件ずつ入力できます。「取り込み」からはMacの連絡先とCSVを読み込めます。
 - 左の一覧を「すべて」「送る」「喪中」「要確認」で絞り込み、名前・住所・郵便番号で検索できます。絞り込みは表示だけに適用され、印刷対象は変わりません。
 - 一覧にフォーカスがあるときは ↑ ↓、プレビュー下の ‹ › でも前後の宛先に移動できます。虫眼鏡で拡大・縮小し、倍率をクリックすると全体表示に戻ります。
 - 右の編集パネルはツールバーのボタンまたは ⌥⌘I で開閉できます。⌘クリック・Shiftクリックで複数選択するか、「すべて選択」で表示中の宛先を選ぶと、一括変更できます。

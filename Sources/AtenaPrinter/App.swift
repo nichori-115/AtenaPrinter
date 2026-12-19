@@ -12,9 +12,9 @@ struct AtenaPrinterApp: App {
         WindowGroup("年賀状 宛名印刷") {
             ContentView().environmentObject(store)
                 .tint(Color(red: 0.74, green: 0.25, blue: 0.20))
-                .frame(minWidth: 1040, minHeight: 680)
+                .frame(minWidth: 1040, minHeight: 540)
         }
-        .defaultSize(width: 1180, height: 800)
+        .defaultSize(width: 1180, height: 720)
         .windowToolbarStyle(.unified)
     }
 }
