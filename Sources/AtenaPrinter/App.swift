@@ -6,6 +6,7 @@ struct AtenaPrinterApp: App {
     @StateObject private var store = Store()
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
+        ZipLookup.shared.start()
         DispatchQueue.main.async { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
     var body: some Scene {
@@ -212,6 +213,7 @@ struct SenderStep: View {
                 }
                 Section("ご住所") {
                     ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
+                        .id(editingID)
                     TextField("住所", text: sender.address1)
                     TextField("建物名・部屋番号", text: sender.address2)
                 }
