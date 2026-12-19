@@ -129,11 +129,18 @@ struct PostcardView: View {
         var firstX = centerX + (n - 1) * colGap / 2
         let leftmost = firstX - (n - 1) * colGap - f / 2
         if leftmost < leftLimit { firstX += leftLimit - leftmost }
-        let givenTop = top + (lastLen + gapLastGiven) * f
-        let honTop = givenTop + (maxGiven + gapGivenHon) * f
+        // 3人以上は列幅で字が小さくなり、名前が上に固まる。手書きの見本のように字間を広げ、
+        // 余った高さは上下に配分して、宛名を面の中ほどに置く。
+        var p = f, top = top
+        if n >= 3 && !hon.isEmpty && units > 0 {
+            p = min(f * (n >= 4 ? 2.0 : 1.6), (bottom - top) / units)
+            top += max(0, (bottom - top) - units * p) * 0.35
+        }
+        let givenTop = top + (lastLen + gapLastGiven) * p
+        let honTop = givenTop + (maxGiven + gapGivenHon) * p
 
         if lastLen > 0 {
-            Vertical.drawColumn(ctx, lastName, x: firstX * s, top: top * s, fontSize: f * s, pitch: f * s, fontName: font)
+            Vertical.drawColumn(ctx, lastName, x: firstX * s, top: top * s, fontSize: f * s, pitch: p * s, fontName: font)
         }
         for (i, g) in names.enumerated() {
             let x = (firstX - CGFloat(i) * colGap) * s
@@ -141,17 +148,17 @@ struct PostcardView: View {
             // Short names: 均等割付 spreads them to the longest name's height; 頭揃え leaves them top-aligned.
             if len > 0 {
                 if len < maxGiven && len > 1 && settings.nameAlign == .justify {
-                    let pitch = (maxGiven * f - f) / (len - 1)
+                    let pitch = (maxGiven - 1) * p / (len - 1)
                     var y = givenTop
                     for ch in g {
                         Vertical.drawColumn(ctx, String(ch), x: x, top: y * s, fontSize: f * s, pitch: f * s, fontName: font)
                         y += pitch
                     }
                 } else if len == 1 && maxGiven > 1 && settings.singleCharPosition == .center {
-                    Vertical.drawColumn(ctx, g, x: x, top: (givenTop + (maxGiven - 1) * f / 2) * s,
-                                        fontSize: f * s, pitch: f * s, fontName: font)
+                    Vertical.drawColumn(ctx, g, x: x, top: (givenTop + (maxGiven - 1) * p / 2) * s,
+                                        fontSize: f * s, pitch: p * s, fontName: font)
                 } else {
-                    Vertical.drawColumn(ctx, g, x: x, top: givenTop * s, fontSize: f * s, pitch: f * s, fontName: font)
+                    Vertical.drawColumn(ctx, g, x: x, top: givenTop * s, fontSize: f * s, pitch: p * s, fontName: font)
                 }
             }
             if honLen > 0 {
