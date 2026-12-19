@@ -99,7 +99,7 @@ struct PostcardView: View {
         var given = recipient.givenNames
         if settings.familyAbbreviation && given.count >= 4 { given = [given[0], "ご家族"] }
         drawNames(ctx, s, lastName: recipient.lastName, given: given,
-                  honorific: recipient.honorific, centerX: 50, top: 30, bottom: 132,
+                  honorific: recipient.honorific, centerX: 50, top: 30, bottom: 118,
                   maxFont: 11, maxWidth: 34, leftLimit: 40, font: font)
     }
 
