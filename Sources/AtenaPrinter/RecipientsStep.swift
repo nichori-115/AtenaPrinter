@@ -153,18 +153,37 @@ struct RecipientsStep: View {
     private func importCSV() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
-        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
-        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) ?? ""
-        let new = CSVImporter.recipients(from: text)
-        store.recipients.append(contentsOf: new)
-        if let first = new.first { ui.reveal(first.id) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS)
+            else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+            let (new, unresolved) = try CSVImporter.recipients(from: text, senders: store.senders)
+            if !unresolved.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "一致する差出人を特定できません"
+                alert.informativeText = "該当するパターン：\(unresolved.sorted().joined(separator: "、"))\nこの宛先には「いつもの差出人」を使います。"
+                alert.addButton(withTitle: "キャンセル")
+                alert.addButton(withTitle: "取り込む")
+                guard alert.runModal() == .alertSecondButtonReturn else { return }
+            }
+            store.recipients.append(contentsOf: new)
+            if let first = new.first { ui.reveal(first.id) }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
     private func exportCSV() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.nameFieldStringValue = "年賀状住所録.csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? CSVImporter.export(store.recipients).data(using: .utf8)?.write(to: url, options: .atomic)
+        do {
+            let csv = try CSVImporter.export(store.recipients, senders: store.senders)
+            try csv.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 }
 

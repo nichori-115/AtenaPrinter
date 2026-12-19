@@ -1,5 +1,30 @@
 import Foundation
 
+/// IDs belong to the editing session. On disk a list of names is still an array of strings.
+struct GivenName: Identifiable, Codable, Hashable {
+    let id = UUID()
+    var text: String
+
+    init(_ text: String = "") { self.text = text }
+    init(from decoder: Decoder) throws {
+        text = try decoder.singleValueContainer().decode(String.self)
+    }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(text)
+    }
+}
+
+extension Array where Element == GivenName {
+    // A field may send one last edit after its row was removed.
+    subscript(textFor id: UUID) -> String {
+        get { first { $0.id == id }?.text ?? "" }
+        set {
+            if let index = firstIndex(where: { $0.id == id }) { self[index].text = newValue }
+        }
+    }
+}
+
 struct Recipient: Identifiable, Codable, Hashable {
     var id = UUID()
     var postalCode = ""
@@ -8,7 +33,7 @@ struct Recipient: Identifiable, Codable, Hashable {
     var lastName = ""
     var firstName = ""
     /// 連名: additional given names sharing the same surname.
-    var renmei: [String] = []
+    var renmei: [GivenName] = []
     var honorific = "様"
     var selected = true
     /// 喪中 (nil = false; optional so older saved data still decodes)
@@ -34,14 +59,14 @@ struct Recipient: Identifiable, Codable, Hashable {
         return nil
     }
     static let sample = Recipient(postalCode: "1000001", address1: "東京都千代田区千代田1-1",
-                                  lastName: "山田", firstName: "太郎", renmei: ["花子"])
+                                  lastName: "山田", firstName: "太郎", renmei: [GivenName("花子")])
 
     /// All given names in order (main person first), empty ones removed.
     var givenNames: [String] {
-        ([firstName] + renmei).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        ([firstName] + renmei.map(\.text)).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
     var displayName: String {
-        let extra = renmei.filter { !$0.isEmpty }
+        let extra = renmei.map(\.text).filter { !$0.isEmpty }
         return "\(lastName) \(firstName)" + (extra.isEmpty ? "" : "・" + extra.joined(separator: "・"))
     }
 }

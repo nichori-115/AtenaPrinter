@@ -10,7 +10,7 @@ struct Sender: Identifiable, Codable, Hashable {
     var address1 = ""
     var address2 = ""
     var lastName = ""
-    var givenNames: [String] = [""]
+    var givenNames = [GivenName()]
 }
 
 extension Sender {
@@ -25,7 +25,8 @@ extension Sender {
         address1 = try c.decodeIfPresent(String.self, forKey: .address1) ?? ""
         address2 = try c.decodeIfPresent(String.self, forKey: .address2) ?? ""
         lastName = try c.decodeIfPresent(String.self, forKey: .lastName) ?? ""
-        givenNames = try c.decodeIfPresent([String].self, forKey: .givenNames) ?? [""]
+        givenNames = try c.decodeIfPresent([GivenName].self, forKey: .givenNames) ?? [GivenName()]
+        if givenNames.isEmpty { givenNames = [GivenName()] }
     }
 }
 
@@ -106,10 +107,6 @@ final class Store: ObservableObject {
             senders = s.senders ?? [s.sender ?? Sender()]
             if senders.isEmpty { senders = [Sender()] }
             defaultSenderID = s.defaultSenderID
-        } else {
-            recipients = [Recipient(postalCode: "1000001", address1: "東京都千代田区千代田1-1",
-                                    address2: "サンプルマンション101", lastName: "山田",
-                                    firstName: "太郎", renmei: ["花子", "一郎"])]
         }
         if !senders.contains(where: { $0.id == defaultSenderID }) { defaultSenderID = senders.first?.id }
         loading = false

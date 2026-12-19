@@ -1,8 +1,26 @@
 import Foundation
 
 /// CSV import. Header row required. Recognised columns:
-/// 郵便番号, 住所1, 住所2, 姓, 名, 連名1…連名9 (or 連名 with "・" / "/" separated names), 敬称
+/// 郵便番号, 住所1, 住所2, 姓, 名, 連名1…連名9 (or 連名 with "・" / "/" separated names), 敬称, 送る, 喪中, 差出人
 enum CSVImporter {
+    enum CSVError: LocalizedError {
+        case ambiguousSender
+        case invalidFlag(String, String)
+
+        var errorDescription: String? {
+            switch self {
+            case .ambiguousSender:
+                "差出人を区別できません。使用中のパターンに重複しない名前を付けてから書き出してください。"
+            case let .invalidFlag(column, value):
+                "「\(column)」列の「\(value)」を読み取れません。1（はい）か 0（いいえ）を指定してください。"
+            }
+        }
+    }
+
+    private static func patterns(_ senders: [Sender]) -> [String: [Sender]] {
+        Dictionary(grouping: senders) { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
     static func parse(_ text: String) -> [[String]] {
         var rows: [[String]] = [], row: [String] = [], field = "", inQuotes = false
         var it = Array(text.replacingOccurrences(of: "\r\n", with: "\n")).makeIterator()
@@ -28,42 +46,76 @@ enum CSVImporter {
     }
 
     /// Export in the same format the importer reads. UTF-8 with BOM so Excel opens it correctly.
-    static func export(_ list: [Recipient]) -> String {
+    static func export(_ list: [Recipient], senders: [Sender]) throws -> String {
+        let byName = patterns(senders)
         let maxRenmei = max(2, list.map(\.renmei.count).max() ?? 0)
         func q(_ s: String) -> String {
             s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
         var header = ["郵便番号", "住所1", "住所2", "姓", "名"]
         header += (1...maxRenmei).map { "連名\($0)" }
-        header.append("敬称")
+        header += ["敬称", "送る", "喪中", "差出人"]
         var lines = [header.joined(separator: ",")]
         for r in list {
             var row = [r.postalCode, r.address1, r.address2, r.lastName, r.firstName]
-            row += (0..<maxRenmei).map { $0 < r.renmei.count ? r.renmei[$0] : "" }
-            row.append(r.honorific)
+            row += (0..<maxRenmei).map { $0 < r.renmei.count ? r.renmei[$0].text : "" }
+            var label = ""
+            if let id = r.senderID {
+                guard let pattern = senders.first(where: { $0.id == id }) else { throw CSVError.ambiguousSender }
+                label = pattern.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !label.isEmpty, byName[label]?.count == 1 else { throw CSVError.ambiguousSender }
+            }
+            // Preserve the underlying preference, even when mourning temporarily masks it.
+            row += [r.honorific, r.selected ? "1" : "0", r.isMourning ? "1" : "0", label]
             lines.append(row.map(q).joined(separator: ","))
         }
         return "\u{FEFF}" + lines.joined(separator: "\r\n") + "\r\n"
     }
 
-    static func recipients(from text: String) -> [Recipient] {
+    static func recipients(from text: String, senders: [Sender]) throws
+        -> (recipients: [Recipient], unresolved: Set<String>) {
+        let byName = patterns(senders)
+        var unresolved = Set<String>()
         let rows = parse(text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text)
-        guard let header = rows.first else { return [] }
+        guard let header = rows.first else { return ([], []) }
         let h = header.map { $0.trimmingCharacters(in: .whitespaces) }
         func idx(_ names: String...) -> Int? { h.firstIndex { names.contains($0) } }
         let iZip = idx("郵便番号", "zip", "postal"), iA1 = idx("住所1", "住所", "address1")
         let iA2 = idx("住所2", "address2"), iL = idx("姓", "last"), iF = idx("名", "first")
         let iH = idx("敬称", "honorific")
+        let sending = idx("送る"), mourning = idx("喪中"), sender = idx("差出人")
         let renmeiCols = h.indices.filter { h[$0].hasPrefix("連名") }
 
-        return rows.dropFirst().map { r in
+        let recipients = try rows.dropFirst().map { r in
             func v(_ i: Int?) -> String { guard let i, i < r.count else { return "" }; return r[i].trimmingCharacters(in: .whitespaces) }
+            func flag(_ column: Int?, fallback: Bool) throws -> Bool {
+                guard let column else { return fallback }
+                switch v(column).lowercased() {
+                case "": return fallback
+                case "1", "true", "yes", "はい": return true
+                case "0", "false", "no", "いいえ": return false
+                default: throw CSVError.invalidFlag(h[column], v(column))
+                }
+            }
             var rec = Recipient()
             rec.postalCode = v(iZip); rec.address1 = v(iA1); rec.address2 = v(iA2)
             rec.lastName = v(iL); rec.firstName = v(iF)
             if let iH, !v(iH).isEmpty { rec.honorific = v(iH) }
-            rec.renmei = renmeiCols.flatMap { v($0).split(whereSeparator: { "・/／,、".contains($0) }).map(String.init) }
+            rec.selected = try flag(sending, fallback: true)
+            rec.isMourning = try flag(mourning, fallback: false)
+            let label = v(sender)
+            if !label.isEmpty {
+                if let matches = byName[label], matches.count == 1 {
+                    rec.senderID = matches[0].id
+                } else {
+                    unresolved.insert(label)
+                }
+            }
+            rec.renmei = renmeiCols.flatMap {
+                v($0).split(whereSeparator: { "・/／,、".contains($0) }).map { GivenName(String($0)) }
+            }
             return rec
         }
+        return (recipients, unresolved)
     }
 }

@@ -84,7 +84,7 @@ struct ContentView: View {
 
 struct RecipientEditor: View {
     enum Field: Hashable {
-        case lastName, firstName, family(Int), postalCode, address, building
+        case lastName, firstName, family(UUID), postalCode, address, building
     }
 
     @Binding var recipient: Recipient
@@ -103,16 +103,19 @@ struct RecipientEditor: View {
                     TextField("名", text: $recipient.firstName, prompt: Text("太郎"))
                         .focused($field, equals: .firstName)
                 }
-                ForEach(recipient.renmei.indices, id: \.self) { i in
+                ForEach(Array(recipient.renmei.enumerated()), id: \.element.id) { i, name in
                     HStack {
-                        TextField("連名 \(i + 1)", text: $recipient.renmei[i], prompt: Text("名のみ (例: 花子)"))
-                            .focused($field, equals: .family(i))
-                        Button { recipient.renmei.remove(at: i) } label: { Image(systemName: "minus.circle.fill") }
+                        TextField("連名 \(i + 1)", text: $recipient.renmei[textFor: name.id], prompt: Text("名のみ (例: 花子)"))
+                            .focused($field, equals: .family(name.id))
+                        Button {
+                            if field == .family(name.id) { field = nil }
+                            recipient.renmei.removeAll { $0.id == name.id }
+                        } label: { Image(systemName: "minus.circle.fill") }
                             .buttonStyle(.borderless).foregroundStyle(.secondary)
                     }
                 }
                 if recipient.renmei.count < 5 {
-                    Button { recipient.renmei.append("") } label: { Label("ご家族を連名で追加", systemImage: "person.badge.plus") }
+                    Button { recipient.renmei.append(GivenName()) } label: { Label("ご家族を連名で追加", systemImage: "person.badge.plus") }
                         .buttonStyle(.borderless)
                 }
                 Picker("敬称", selection: $recipient.honorific) {
@@ -193,17 +196,18 @@ struct SenderStep: View {
                 }
                 Section("お名前") {
                     TextField("姓", text: sender.lastName, prompt: Text("田中"))
-                    ForEach(sender.wrappedValue.givenNames.indices, id: \.self) { j in
+                    ForEach(Array(sender.wrappedValue.givenNames.enumerated()), id: \.element.id) { j, name in
                         HStack {
-                            TextField(j == 0 ? "名" : "連名 \(j)", text: sender.givenNames[j],
+                            TextField(j == 0 ? "名" : "連名 \(j)", text: sender.givenNames[textFor: name.id],
                                       prompt: Text(j == 0 ? "誠" : "名のみ"))
                             if j > 0 {
-                                Button { sender.wrappedValue.givenNames.remove(at: j) } label: { Image(systemName: "minus.circle.fill") }
+                                Button { sender.wrappedValue.givenNames.removeAll { $0.id == name.id } } label: { Image(systemName: "minus.circle.fill") }
                                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                             }
                         }
                     }
-                    Button { sender.wrappedValue.givenNames.append("") } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
+                    .id(sender.wrappedValue.id)
+                    Button { sender.wrappedValue.givenNames.append(GivenName()) } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
                         .buttonStyle(.borderless)
                 }
                 Section("ご住所") {
@@ -334,12 +338,12 @@ struct PrintStep: View {
                         .frame(maxWidth: 380)
                     HStack {
                         Button { ui.previewIndex = max(0, i - 1) } label: { Image(systemName: "chevron.left") }
-                            .disabled(i == 0).keyboardShortcut(.leftArrow, modifiers: [])
+                            .disabled(i == 0).keyboardShortcut(.leftArrow, modifiers: .command)
                         Text("\(i + 1) / \(targets.count)  \(targets[i].displayName)").monospacedDigit().frame(minWidth: 180)
                         Button { ui.previewIndex = min(targets.count - 1, i + 1) } label: { Image(systemName: "chevron.right") }
-                            .disabled(i >= targets.count - 1).keyboardShortcut(.rightArrow, modifiers: [])
+                            .disabled(i >= targets.count - 1).keyboardShortcut(.rightArrow, modifiers: .command)
                     }
-                    Text("← → キーで1枚ずつ確認できます").font(.caption).foregroundStyle(.secondary)
+                    Text("⌘← / ⌘→ で1枚ずつ確認できます").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.top, 20)
