@@ -191,7 +191,11 @@ enum PostcardChecks {
             precondition(abs(first.top - second.top) <= 8 && abs(first.bottom - second.bottom) <= 8,
                          "Justified names differ by more than 0.8 mm")
         case 6:
-            precondition(hasInk(390..<500, 1040..<1150) && !hasInk(390..<500, 600..<690), "Misplaced ご家族様")
+            // ご家族様 ends on the same baseline as the head of household's 様, not at the given-name top.
+            func inkRows(_ columns: Range<Int>) -> [Int] { (300..<1300).filter { hasInk(columns, $0..<($0 + 1)) } }
+            let summary = inkRows(390..<500), head = inkRows(510..<620)
+            precondition(!summary.isEmpty && !head.isEmpty && abs(summary.last! - head.last!) <= 10
+                         && summary.first! > head.first!, "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
         case 8:
             precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
