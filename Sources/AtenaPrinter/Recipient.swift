@@ -61,10 +61,12 @@ enum RecipientFilter: String, CaseIterable {
         }
     }
 
-    func rows(in recipients: [Recipient], search: String) -> [Recipient] {
+    func rows(in recipients: [Recipient], search: String, editing: Recipient.ID? = nil) -> [Recipient] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return recipients.filter { r in
-            includes(r) && (query.isEmpty ||
+            // Completing a missing field must not remove its editor mid-keystroke.
+            if r.id == editing { return true }
+            return includes(r) && (query.isEmpty ||
                 (r.displayName + r.address1 + r.address2 + r.postalCode).localizedStandardContains(query))
         }
     }

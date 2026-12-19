@@ -5,9 +5,11 @@ import UniformTypeIdentifiers
 struct RecipientsStep: View {
     @EnvironmentObject var store: Store
     @ObservedObject var ui: UIState
+    @FocusState private var field: RecipientEditor.Field?
 
     var body: some View {
-        let rows = ui.filter.rows(in: store.recipients, search: ui.search)
+        let editing = field != nil && ui.selection.count == 1 ? ui.selection.first : nil
+        let rows = ui.filter.rows(in: store.recipients, search: ui.search, editing: editing)
         let ids = rows.map(\.id)
         let selected = rows.filter { ui.selection.contains($0.id) }
         HSplitView {
@@ -35,10 +37,11 @@ struct RecipientsStep: View {
 
             if ui.showsEditor, let recipient = selected.first {
                 if selected.count == 1 {
-                    RecipientEditor(recipient: store.binding(recipient.id, \.self), senders: store.senders,
+                    RecipientEditor(recipient: store.binding(recipient.id, \.self), field: $field, senders: store.senders,
                                     defaultSender: store.defaultSender) {
                         store.recipients.removeAll { $0.id == recipient.id }
                     }
+                    .onSubmit { field = nil }
                     .id(recipient.id)
                     .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
                 } else {
@@ -87,7 +90,7 @@ struct RecipientsStep: View {
                 .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 .padding(.bottom, 10)
                 ForEach(RecipientFilter.allCases, id: \.self) { filter in
-                    Button { ui.filter = filter } label: {
+                    Button { field = nil; ui.filter = filter } label: {
                         HStack {
                             Image(systemName: filter.symbol).frame(width: 18).foregroundStyle(.tint)
                             Text(filter.rawValue)

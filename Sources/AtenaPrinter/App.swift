@@ -83,7 +83,12 @@ struct ContentView: View {
 // MARK: - ① 宛先
 
 struct RecipientEditor: View {
+    enum Field: Hashable {
+        case lastName, firstName, family(Int), postalCode, address, building
+    }
+
     @Binding var recipient: Recipient
+    @FocusState.Binding var field: Field?
     var senders: [Sender]
     var defaultSender: Sender
     var onDelete: () -> Void
@@ -94,11 +99,14 @@ struct RecipientEditor: View {
             Section {
                 HStack {
                     TextField("姓", text: $recipient.lastName, prompt: Text("山田"))
+                        .focused($field, equals: .lastName)
                     TextField("名", text: $recipient.firstName, prompt: Text("太郎"))
+                        .focused($field, equals: .firstName)
                 }
                 ForEach(recipient.renmei.indices, id: \.self) { i in
                     HStack {
                         TextField("連名 \(i + 1)", text: $recipient.renmei[i], prompt: Text("名のみ (例: 花子)"))
+                            .focused($field, equals: .family(i))
                         Button { recipient.renmei.remove(at: i) } label: { Image(systemName: "minus.circle.fill") }
                             .buttonStyle(.borderless).foregroundStyle(.secondary)
                     }
@@ -117,8 +125,11 @@ struct RecipientEditor: View {
 
             Section {
                 TextField("郵便番号", text: $recipient.postalCode, prompt: Text("1000001"))
+                    .focused($field, equals: .postalCode)
                 TextField("住所", text: $recipient.address1, prompt: Text("東京都千代田区千代田1-1"))
+                    .focused($field, equals: .address)
                 TextField("建物名・部屋番号", text: $recipient.address2, prompt: Text("〇〇マンション101"))
+                    .focused($field, equals: .building)
             } header: { Text("ご住所") } footer: {
                 Text("数字はそのまま入力してください。印刷時に漢数字（1→一）に変わります。").font(.caption)
             }

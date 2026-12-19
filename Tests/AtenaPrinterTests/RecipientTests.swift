@@ -16,6 +16,17 @@ final class RecipientTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.isSending), [family])
     }
 
+    func testFilteredEditorStaysVisibleUntilTypingEnds() {
+        var row = Recipient(postalCode: "1000001", lastName: "山田")
+        let other = Recipient.sample
+        let filter = RecipientFilter.needsReview
+        XCTAssertEqual(filter.rows(in: [other, row], search: ""), [row])
+        row.address1 = "東"
+        XCTAssertEqual(filter.rows(in: [other, row], search: "", editing: row.id), [row])
+        row.address1 = "東京都千代田区"
+        XCTAssertTrue(filter.rows(in: [other, row], search: "").isEmpty)
+    }
+
     func testBulkSendDoesNotOverrideMourningOrEditUnselectedRows() {
         var rows = [Recipient(selected: false), Recipient(selected: false, mourning: true),
                     Recipient(selected: false)]
