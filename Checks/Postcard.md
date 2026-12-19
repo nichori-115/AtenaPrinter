@@ -1,6 +1,6 @@
 # 年賀はがきの位置確認
 
-`./Checks/postcard.sh /tmp/atena-sample.pdf` で、架空の差出人が1人・2人・3人・5人の4ページを出力します（macOS、Command Line Tools のみで実行可）。既存ファイルには上書きしません。出力先を省くと検査だけ行います。住所録やプリンタにはアクセスしません。
+`./Checks/postcard.sh /tmp/atena-sample.pdf` で、架空の差出人が1人・2人・3人・5人の例や、連名・法人宛・長い住所・英字を含む建物名の例を全9ページ出力します（macOS、Command Line Tools のみで実行可）。既存ファイルには上書きしません。出力先を省くと検査だけ行います。住所録やプリンタにはアクセスしません。
 
 - 宛先は日本郵便の[郵便番号枠・図2](https://www.post.japanpost.jp/service/search/zipcode/zipmanual/p05.html)の内寸基準。左端は 100 − 8 − 47.7 = 44.3 mm、上端は 12 mm。枠の内寸は 5.7 × 8 mm です。枠とハイフンは画面だけに表示します。
 - 差出人は[2027年用年賀はがきの発行資料](https://www.post.japanpost.jp/newsrelease/pressrelease/282881137.html)の[別紙2](https://files.japanpost.jp/assets/34d9d11432734cfaa759e78fe395b688/0116ba4694bf453c95897a0d679168b5/20260831_02_08.pdf) 1ページ目「無地 インクジェット紙」の図から推定しました。526 × 779 px の図で枠の左端は約 28、49、70、97、118、139、160 px、上下端は約 644、679 px です。100 × 148 mm 換算で上端を 122.5 mm、下端を 129 mm としています。製品の保証寸法ではありません。

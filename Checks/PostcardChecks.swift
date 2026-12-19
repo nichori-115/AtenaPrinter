@@ -1,10 +1,72 @@
 import AppKit
+import CoreText
 import PDFKit
 
 @main
 enum PostcardChecks {
+    static let longAddress = "神奈川県横浜市港北区新横浜駅前通町1-12-34"
+
+    static func checkFonts() throws {
+        let fonts = PrintSettings.availableFonts()
+        precondition(!fonts.isEmpty && fonts.allSatisfy { PrintSettings.isFontInstalled($0.id) })
+
+        let start = ContinuousClock.now
+        let yuMincho = Vertical.resolveFont("YuMincho", size: 12)
+        precondition(start.duration(to: .now) < .seconds(1), "YuMincho lookup stalled")
+        if !PrintSettings.isFontInstalled("YuMincho"), PrintSettings.isFontInstalled("HiraMinProN-W3") {
+            precondition((CTFontCopyPostScriptName(yuMincho) as String) == "HiraMinProN-W3")
+        }
+
+        let sans = CTFontCopyPostScriptName(Vertical.resolveFont("Hiragino Sans", size: 12)) as String
+        precondition(sans != "HiraginoSans-W0")
+        if PrintSettings.isFontInstalled("HiraginoSans-W3") {
+            let data = Data(#"{"fontName":"Hiragino Sans"}"#.utf8)
+            let legacy = try JSONDecoder().decode(PrintSettings.self, from: data)
+            precondition(sans == "HiraginoSans-W3" && legacy.fontName == sans)
+            precondition(fonts.filter { $0.label == "ヒラギノ角ゴ" }.map(\.id) == [sans])
+        }
+    }
+
+    static func checkAddresses() throws {
+        let legacy = try JSONDecoder().decode(PrintSettings.self, from: Data("{}".utf8))
+        precondition(legacy.addressDigits == .kanji)
+        for (address, expected) in [
+            ("1丁目10番20号", "一丁目十番二十号"),
+            ("3丁目12番5号", "三丁目十二番五号"),
+            ("10階", "十階"),
+            ("１２丁目３４号", "十二丁目三十四号"),
+            ("01番地", "〇一番地"),
+            ("20号室", "二〇号室"),
+            ("101号室", "一〇一号室")
+        ] {
+            precondition(Vertical.tokenizeAddress(address) == expected.map(Vertical.Token.glyph), address)
+        }
+        precondition(Vertical.tokenizeAddress("Hills A棟") == [
+            .rotatedLatin("Hills"), .space(0.45), .glyph("A"), .glyph("棟")
+        ])
+        precondition(Vertical.tokenizeAddress("1-12-34") == [
+            .glyph("一"), .hyphen, .glyph("一"), .glyph("二"), .hyphen, .glyph("三"), .glyph("四")
+        ])
+        let pairs: [Vertical.Token] = [.glyph("1"), .hyphen, .tatechuyoko("12"), .hyphen, .tatechuyoko("34")]
+        precondition(Vertical.tokenizeAddress("1-12-34", digits: .tatechuyoko) == pairs)
+        precondition(Vertical.tokenizeAddress("１－1２−３4", digits: .tatechuyoko) == pairs)
+        precondition(Vertical.tokenizeAddress("101号室", digits: .tatechuyoko) == [
+            .glyph("1"), .glyph("0"), .glyph("1"), .glyph("号"), .glyph("室")
+        ])
+        precondition(Vertical.tokenizeAddress("コーポ1-2") == [
+            .glyph("コ"), .glyph("ー"), .glyph("ポ"), .glyph("一"), .hyphen, .glyph("二")
+        ])
+        let tokens = Vertical.tokenizeAddress(longAddress)
+        precondition(tokens.count == 24)
+        precondition(Vertical.splitAddress(tokens, maxPerColumn: 18) == [
+            Vertical.tokenizeAddress("神奈川県横浜市港北区新横浜駅前通町"), Vertical.tokenizeAddress("1-12-34")
+        ])
+    }
+
     @MainActor static func main() throws {
         _ = NSApplication.shared
+        try checkFonts()
+        try checkAddresses()
         var cards: [Recipient] = []
         var senders: [UUID: Sender] = [:]
         for count in [1, 2, 3, 5] {
@@ -23,18 +85,61 @@ enum PostcardChecks {
         }
         let data = Printer.makePDF(cards, senderFor: { senders[$0.id]! }, settings: PrintSettings())
         guard let doc = PDFDocument(data: data), doc.pageCount == cards.count else { fatalError("Invalid PDF") }
-        for i in cards.indices {
-            guard let page = doc.page(at: i)?.pageRef else { fatalError("Missing page") }
-            checkInk(page, largeFamily: i >= 2)
+        @MainActor func append(_ card: Recipient, _ sender: Sender, _ settings: PrintSettings) {
+            let pdf = Printer.makePDF([card], senderFor: { _ in sender }, settings: settings)
+            guard let extra = PDFDocument(data: pdf), let page = extra.page(at: 0) else { fatalError("Missing page") }
+            doc.insert(page, at: doc.pageCount)
+        }
+        var card = cards[0]
+        var sender = senders[card.id]!
+        var settings = PrintSettings()
+        settings.nameAlign = .justify
+        card.firstName = "健太郎"
+        card.renmei = [GivenName("健郎"), GivenName("葵"), GivenName("花子")]
+        append(card, sender, settings)
+
+        card.firstName = "太郎"
+        card.honorific = "先生"
+        sender.givenNames = [GivenName("一郎"), GivenName("美咲"), GivenName("葵"), GivenName("春")]
+        settings.familyAbbreviation = true
+        settings.senderFamilyAbbreviation = true
+        append(card, sender, settings)
+
+        card.lastName = "株式会社サンプル"
+        card.firstName = ""
+        card.renmei = []
+        card.honorific = "御中"
+        sender.enabled = false
+        append(card, sender, PrintSettings())
+
+        card = cards[0]
+        card.address1 = longAddress
+        card.address2 = "コーポ桜101号室"
+        sender = senders[card.id]!
+        sender.address1 = "東京都千代田区丸の内東1-2-3"
+        sender.address2 = ""
+        settings = PrintSettings()
+        settings.addressDigits = .tatechuyoko
+        append(card, sender, settings)
+
+        card.address1 = "港区六本木1丁目10番20号"
+        card.address2 = "Hills A棟 20号室"
+        append(card, sender, PrintSettings())
+
+        guard let output = doc.dataRepresentation(), let rendered = PDFDocument(data: output),
+              rendered.pageCount == 9 else { fatalError("Invalid combined PDF") }
+        for i in 0..<rendered.pageCount {
+            guard let page = rendered.page(at: i)?.pageRef else { fatalError("Missing page") }
+            checkInk(page, number: i + 1)
         }
         if CommandLine.arguments.count == 2 {
-            try data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
+            try output.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
         }
-        print("4 postcard pages: paper size, both postal codes and sender margins passed")
+        print("\(rendered.pageCount) postcard pages: postal codes, margins, names and addresses passed")
     }
 
     // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
-    static func checkInk(_ page: CGPDFPage, largeFamily: Bool) {
+    static func checkInk(_ page: CGPDFPage, number: Int) {
         let box = page.getBoxRect(.mediaBox)
         precondition(abs(box.width * 25.4 / 72 - 100) < 0.01 && abs(box.height * 25.4 / 72 - 148) < 0.01)
         let ctx = CGContext(data: nil, width: 1000, height: 1480, bitsPerComponent: 8, bytesPerRow: 1000,
@@ -56,15 +161,47 @@ enum PostcardChecks {
         for x in [443, 513, 583, 659, 727, 795, 863] {
             precondition(hasInk(x+5..<x+52, 125..<195), "Missing recipient digit")
             precondition(!hasInk(x..<x+57, 118..<123), "Printed guide or digit out of bounds")
+            let rows = (120..<200).filter { hasInk(x..<x+57, $0..<($0 + 1)) }
+            guard let top = rows.first, let bottom = rows.last else { fatalError("Missing recipient digit") }
+            precondition(abs((160 - top) - (bottom - 160)) <= 6, "Recipient digit off center")
+        }
+        if number == 7 {
+            precondition(!hasInk(0..<390, 680..<1300), "Disabled sender printed")
+            precondition(hasInk(460..<540, 310..<960) && !hasInk(545..<700, 310..<960), "Organization off center")
+            precondition(!hasInk(460..<540, 975..<1005) && hasInk(460..<540, 1015..<1060), "Incorrect 御中 gap")
+            return
         }
         for x in [55, 95, 135, 185, 225, 265, 305] {
             precondition(hasInk(x+3..<x+37, 1228..<1287), "Missing sender digit")
         }
         precondition(!hasInk(0..<390, 1205..<1225), "Sender crosses into postal boxes")
-        if largeFamily {
+        switch number {
+        case 3, 4:
             precondition(!hasInk(0..<98, 800..<1200), "Sender too close to left edge")
             precondition(hasInk(100..<150, 800..<1200), "Missing leftmost name")
             precondition(hasInk(335..<370, 680..<1200), "Sender address was not shifted")
+        case 5:
+            // Identical first/last characters isolate spacing from differences in glyph shapes.
+            func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {
+                let rows = (560..<1040).filter { hasInk(columns, $0..<($0 + 1)) }
+                guard let top = rows.first, let bottom = rows.last else { fatalError("Missing given name") }
+                return (top, bottom)
+            }
+            let first = bounds(640..<715), second = bounds(555..<630)
+            precondition(abs(first.top - second.top) <= 8 && abs(first.bottom - second.bottom) <= 8,
+                         "Justified names differ by more than 0.8 mm")
+        case 6:
+            precondition(hasInk(390..<500, 1040..<1150) && !hasInk(390..<500, 600..<700), "Misplaced ご家族様")
+            precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
+        case 8:
+            precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
+            precondition(hasInk(800..<824, 455..<495) && hasInk(827..<850, 455..<495), "Missing horizontal pair")
+            precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
+        case 9:
+            // Hills spans the column vertically, followed by a separate upright A.
+            precondition(hasInk(805..<845, 505..<550) && hasInk(805..<845, 585..<630), "Missing rotated Hills")
+            precondition(hasInk(805..<845, 665..<705), "Missing A")
+        default: break
         }
     }
 }
