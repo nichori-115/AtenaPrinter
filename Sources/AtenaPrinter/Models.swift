@@ -42,6 +42,8 @@ struct PrintSettings: Codable, Hashable {
     var singleCharPosition: SingleCharPosition = .center
     /// 4人以上の連名を「筆頭者 様／ご家族様」の2列にまとめる
     var familyAbbreviation = false
+    /// 差出人が4人以上なら「筆頭者／家族一同」にまとめる
+    var senderFamilyAbbreviation = false
 
     init() {}
     // Tolerant decoding so settings saved by older versions still load.
@@ -54,6 +56,7 @@ struct PrintSettings: Codable, Hashable {
         nameAlign = try c.decodeIfPresent(NameAlign.self, forKey: .nameAlign) ?? .justify
         singleCharPosition = try c.decodeIfPresent(SingleCharPosition.self, forKey: .singleCharPosition) ?? .center
         familyAbbreviation = try c.decodeIfPresent(Bool.self, forKey: .familyAbbreviation) ?? false
+        senderFamilyAbbreviation = try c.decodeIfPresent(Bool.self, forKey: .senderFamilyAbbreviation) ?? false
     }
 }
 
