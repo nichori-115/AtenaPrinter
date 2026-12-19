@@ -322,6 +322,7 @@ struct PrintStep: View {
                             Text("上に詰める").tag(SingleCharPosition.top)
                             Text("真ん中").tag(SingleCharPosition.center)
                         }
+                        Toggle("連名4人以上は「ご家族様」にまとめる", isOn: $store.settings.familyAbbreviation)
                         Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
                         ZipDataSettingRow()
                     }
