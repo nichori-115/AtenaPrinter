@@ -208,6 +208,7 @@ struct SenderStep: View {
                 }
                 Section("ご住所") {
                     ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
+                        .id(editingID)
                     TextField("住所", text: sender.address1)
                     TextField("建物名・部屋番号", text: sender.address2)
                 }
