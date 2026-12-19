@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import CoreLocation
 
 /// 郵便番号 → 住所 lookup, offline.
 ///
@@ -27,36 +26,18 @@ final class ZipLookup: ObservableObject {
 
     private init() {
         // Japan Post data (~2MB, free, no copyright claimed) is the primary source.
-        // Fetch it automatically on first launch; until it arrives, CLGeocoder fills in (市区町村まで).
         if FileManager.default.fileExists(atPath: csvURL.path) { load() } else { download() }
     }
 
-    /// Address for a 7-digit code (any non-digits ignored), or nil.
-    func lookup(_ code: String) -> String? {
-        let digits = code.filter(\.isNumber)
-        guard digits.count == 7 else { return nil }
-        return table[String(digits)]
-    }
+    enum Match: Equatable { case incomplete, unavailable, notFound, found(String) }
 
-    /// Offline data first; otherwise ask macOS (CLGeocoder, needs network). nil if not found.
-    func resolve(_ code: String) async -> String? {
-        if let a = lookup(code) { return a }
-        let d = code.filter(\.isNumber)
-        guard d.count == 7 else { return nil }
-        if let hit = geoCache[d] { return hit }
-        let zip = "\(d.prefix(3))-\(d.suffix(4))"
-        let marks = try? await CLGeocoder().geocodeAddressString("〒\(zip) 日本", in: nil,
-                                                                  preferredLocale: Locale(identifier: "ja_JP"))
-        // Only trust a result whose postal code matches what was typed.
-        guard let p = marks?.first(where: { ($0.postalCode ?? "").filter(\.isNumber) == d }) else { return nil }
-        let parts = [p.administrativeArea, p.locality, p.subLocality].compactMap { $0 }
-        var out = ""
-        for part in parts where !out.hasSuffix(part) { out += part }
-        guard !out.isEmpty else { return nil }
-        geoCache[d] = out
-        return out
+    func lookup(_ code: String) -> Match {
+        let digits = code.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? code
+        let key = digits.filter { !"〒-−ー ".contains($0) }
+        guard key.utf8.count == 7, key.utf8.allSatisfy({ (48...57).contains($0) }) else { return .incomplete }
+        guard !table.isEmpty else { return .unavailable }
+        return table[key].map(Match.found) ?? .notFound
     }
-    private var geoCache: [String: String] = [:]
 
     func download() {
         state = .downloading
@@ -133,16 +114,24 @@ struct ZipAddressFields: View {
 
     var body: some View {
         HStack {
-            TextField("郵便番号", text: $postalCode, prompt: Text("1000001"))
+            TextField("郵便番号", text: Binding(get: { postalCode }, set: { new in
+                guard new != postalCode else { return }
+                postalCode = new
+                m.update(code: new, match: zip.lookup(new), address: $address)
+            }), prompt: Text("1000001"))
                 .modifier(PostalFocus(focus: focus))
-                .onChange(of: postalCode) { _, new in m.update(code: new, address: address) { address = $0 } }
-                .onAppear { m.update(code: postalCode, address: address, apply: nil) }
-            if m.searching { ProgressView().controlSize(.small) }
-            if let a = m.found, !address.hasPrefix(a) {
+            if m.code == postalCode, case .found(let a) = m.match, !address.hasPrefix(a) {
                 Button("〒から住所を入れる") { address = a }.buttonStyle(.borderless).font(.callout)
             }
         }
-        if m.notFound {
+        if !zip.isReady {
+            if case .failed = zip.state {
+                Text("郵便番号データを取得できませんでした。住所は手で入力してください。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("準備中").font(.caption).foregroundStyle(.secondary)
+            }
+        } else if m.code == postalCode, m.match == .notFound {
             Text("この郵便番号の住所が見つかりませんでした。住所は手で入力してください。")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -158,27 +147,16 @@ private struct PostalFocus: ViewModifier {
 
 @MainActor
 final class ZipFieldModel: ObservableObject {
-    @Published var found: String?
-    @Published var searching = false
-    @Published var notFound = false
-    private var task: Task<Void, Never>?
+    private(set) var code = ""
+    @Published private(set) var match = ZipLookup.Match.incomplete
 
-    /// `apply` is called to fill the address only when it was empty.
-    func update(code: String, address: String, apply: ((String) -> Void)?) {
-        task?.cancel(); found = nil; notFound = false
-        guard code.filter(\.isNumber).count == 7 else { searching = false; return }
-        searching = true
-        task = Task {
-            let a = await ZipLookup.shared.resolve(code)
-            guard !Task.isCancelled else { return }
-            searching = false
-            found = a; notFound = (a == nil)
-            if let a, address.isEmpty { apply?(a) }
-        }
+    func update(code: String, match: ZipLookup.Match, address: Binding<String>) {
+        self.code = code
+        self.match = match
+        if case .found(let value) = match, address.wrappedValue.isEmpty { address.wrappedValue = value }
     }
 }
 
-/// Optional offline data (used before the network lookup when present).
 struct ZipDataSettingRow: View {
     @ObservedObject private var zip = ZipLookup.shared
     var body: some View {
@@ -187,7 +165,7 @@ struct ZipDataSettingRow: View {
                 Text("郵便番号データ（日本郵便）")
                 Group {
                     switch zip.state {
-                    case .missing: Text("未取得：取得するまでは市区町村までの入力になります")
+                    case .missing: Text("未取得")
                     case .downloading, .loading: Text("準備中…")
                     case .ready(let n): Text("取得済み（\(n)件）：ネットなしで住所を入力できます")
                     case .failed(let msg): Text(msg).foregroundStyle(.red)
