@@ -338,12 +338,12 @@ struct PrintStep: View {
                         .frame(maxWidth: 380)
                     HStack {
                         Button { ui.previewIndex = max(0, i - 1) } label: { Image(systemName: "chevron.left") }
-                            .disabled(i == 0).keyboardShortcut(.leftArrow, modifiers: [])
+                            .disabled(i == 0).keyboardShortcut(.leftArrow, modifiers: .command)
                         Text("\(i + 1) / \(targets.count)  \(targets[i].displayName)").monospacedDigit().frame(minWidth: 180)
                         Button { ui.previewIndex = min(targets.count - 1, i + 1) } label: { Image(systemName: "chevron.right") }
-                            .disabled(i >= targets.count - 1).keyboardShortcut(.rightArrow, modifiers: [])
+                            .disabled(i >= targets.count - 1).keyboardShortcut(.rightArrow, modifiers: .command)
                     }
-                    Text("← → キーで1枚ずつ確認できます").font(.caption).foregroundStyle(.secondary)
+                    Text("⌘← / ⌘→ で1枚ずつ確認できます").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.top, 20)
