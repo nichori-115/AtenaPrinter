@@ -1,43 +1,6 @@
 import Foundation
 import SwiftUI
 
-struct Recipient: Identifiable, Codable, Hashable {
-    var id = UUID()
-    var postalCode = ""
-    var address1 = ""
-    var address2 = ""
-    var lastName = ""
-    var firstName = ""
-    /// 連名: additional given names sharing the same surname.
-    var renmei: [String] = []
-    var honorific = "様"
-    var selected = true
-    /// 喪中 (nil = false; optional so older saved data still decodes)
-    var mourning: Bool? = nil
-    /// 差出人パターン (nil = 既定)
-    var senderID: UUID? = nil
-
-    var isMourning: Bool { mourning ?? false }
-    /// Short warning shown in the list when something needed for printing is missing.
-    var problem: String? {
-        if lastName.isEmpty && firstName.isEmpty { return "名前なし" }
-        if address1.isEmpty { return "住所なし" }
-        if postalCode.filter(\.isNumber).count != 7 { return "〒要確認" }
-        return nil
-    }
-    static let sample = Recipient(postalCode: "1000001", address1: "東京都千代田区千代田1-1",
-                                  lastName: "山田", firstName: "太郎", renmei: ["花子"])
-
-    /// All given names in order (main person first), empty ones removed.
-    var givenNames: [String] {
-        ([firstName] + renmei).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-    var displayName: String {
-        let extra = renmei.filter { !$0.isEmpty }
-        return "\(lastName) \(firstName)" + (extra.isEmpty ? "" : "・" + extra.joined(separator: "・"))
-    }
-}
-
 struct Sender: Identifiable, Codable, Hashable {
     var id = UUID()
     /// パターン名 (例: 家族, 個人, 仕事)
@@ -153,7 +116,7 @@ final class Store: ObservableObject {
     }
 
     /// Cards to print: checked and not 喪中.
-    var printTargets: [Recipient] { recipients.filter { $0.selected && !$0.isMourning } }
+    var printTargets: [Recipient] { recipients.filter(\.isSending) }
 
     /// Binding to one field of a recipient by id (for Table cells).
     func binding<T>(_ id: Recipient.ID, _ kp: WritableKeyPath<Recipient, T>) -> Binding<T> {
