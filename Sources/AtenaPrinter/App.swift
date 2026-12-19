@@ -134,7 +134,7 @@ struct RecipientEditor: View {
                 TextField("建物名・部屋番号", text: $recipient.address2, prompt: Text("〇〇マンション101"))
                     .focused($field, equals: .building)
             } header: { Text("ご住所") } footer: {
-                Text("郵便番号を入れると住所が自動で入ります。番地の数字はそのまま入力してください（印刷時に漢数字になります）。").font(.caption)
+                Text("郵便番号を入れると住所が自動で入ります。番地の数字はそのまま入力してください（印刷時に漢数字か算用数字（縦中横）を選べます）。").font(.caption)
             }
 
             if senders.count > 1 {
@@ -208,8 +208,10 @@ struct SenderStep: View {
                         }
                     }
                     .id(sender.wrappedValue.id)
-                    Button { sender.wrappedValue.givenNames.append(GivenName()) } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
-                        .buttonStyle(.borderless)
+                    if sender.wrappedValue.givenNames.count < 6 {
+                        Button { sender.wrappedValue.givenNames.append(GivenName()) } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
+                            .buttonStyle(.borderless)
+                    }
                 }
                 Section("ご住所") {
                     ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
@@ -313,6 +315,10 @@ struct PrintStep: View {
                             Text("游明朝").tag("YuMincho")
                             Text("游教科書体").tag("YuKyokasho-Medium")
                             Text("ヒラギノ角ゴ").tag("Hiragino Sans")
+                        }
+                        Picker("住所の数字", selection: $store.settings.addressDigits) {
+                            Text("漢数字").tag(AddressDigitStyle.kanji)
+                            Text("算用数字（縦中横）").tag(AddressDigitStyle.tatechuyoko)
                         }
                         Picker("連名の名の揃え方", selection: $store.settings.nameAlign) {
                             Text("頭揃え").tag(NameAlign.top)

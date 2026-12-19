@@ -32,11 +32,18 @@ extension Sender {
     }
 }
 
+/// 住所の数字の印刷方法
+enum AddressDigitStyle: String, Codable, CaseIterable {
+    case kanji
+    case tatechuyoko
+}
+
 struct PrintSettings: Codable, Hashable {
     /// Printer offset in millimetres (positive = right / down).
     var offsetX: Double = 0
     var offsetY: Double = 0
     var fontName = "Hiragino Mincho ProN"
+    var addressDigits: AddressDigitStyle = .kanji
     var showGuides = true
     var nameAlign: NameAlign = .justify
     var singleCharPosition: SingleCharPosition = .center
@@ -52,6 +59,7 @@ struct PrintSettings: Codable, Hashable {
         offsetX = try c.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0
         offsetY = try c.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0
         fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? "Hiragino Mincho ProN"
+        addressDigits = try c.decodeIfPresent(AddressDigitStyle.self, forKey: .addressDigits) ?? .kanji
         showGuides = try c.decodeIfPresent(Bool.self, forKey: .showGuides) ?? true
         nameAlign = try c.decodeIfPresent(NameAlign.self, forKey: .nameAlign) ?? .justify
         singleCharPosition = try c.decodeIfPresent(SingleCharPosition.self, forKey: .singleCharPosition) ?? .center
