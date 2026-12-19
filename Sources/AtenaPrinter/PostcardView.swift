@@ -110,7 +110,8 @@ struct PostcardView: View {
     /// - every honorific (様) sits on the same baseline
     private func drawNames(_ ctx: GraphicsContext, _ s: CGFloat, lastName: String, given: [String],
                            honorific: String, centerX: CGFloat, top: CGFloat, bottom: CGFloat,
-                           maxFont: CGFloat, maxWidth: CGFloat, leftLimit: CGFloat = 0, font: String) {
+                           maxFont: CGFloat, maxWidth: CGFloat, leftLimit: CGFloat = 0,
+                           colRatio: CGFloat = 1.35, centerVertically: Bool = false, font: String) {
         let names = given.isEmpty ? [""] : given
         let n = CGFloat(names.count)
         let lastLen = CGFloat(lastName.count)
@@ -122,7 +123,6 @@ struct PostcardView: View {
         let gapLastGiven: CGFloat = lastLen > 0 ? 1.0 : 0
         let gapGivenHon: CGFloat = honLen > 0 ? 0.5 : 0
         let units = lastLen + gapLastGiven + maxGiven + gapGivenHon + honLen
-        let colRatio: CGFloat = 1.35 // column spacing relative to font size
         var f = maxFont
         if units > 0 { f = min(f, (bottom - top) / units) }
         if n > 1 { f = min(f, maxWidth / (1 + (n - 1) * colRatio)) }
@@ -134,7 +134,10 @@ struct PostcardView: View {
         // 3人以上は列幅で字が小さくなり、名前が上に固まる。手書きの見本のように字間を広げ、
         // 余った高さは上下に配分して、宛名を面の中ほどに置く。
         var p = f, top = top
-        if n >= 3 && !hon.isEmpty && units > 0 {
+        if centerVertically {
+            // 差出人: 字間は詰めたまま、余った高さの真ん中に置く
+            top += max(0, (bottom - top) - units * p) / 2
+        } else if n >= 3 && units > 0 {
             p = min(f * (n >= 4 ? 2.0 : 1.6), (bottom - top) / units)
             top += max(0, (bottom - top) - units * p) * 0.35
         }
@@ -190,8 +193,9 @@ struct PostcardView: View {
         if !sender.lastName.isEmpty || !given.isEmpty {
             let center: CGFloat = given.count > 1 ? 15 : 17
             drawNames(ctx, s, lastName: sender.lastName, given: given, honorific: "",
-                      centerX: center + Postcard.senderShift(for: given.count), top: 80, bottom: Postcard.senderBottom,
-                      maxFont: 5.5, maxWidth: 16, font: font)
+                      centerX: given.count >= 3 ? 17.5 : center, top: 80, bottom: Postcard.senderBottom,
+                      maxFont: 5.5, maxWidth: given.count >= 3 ? 15 : 16,
+                      colRatio: given.count >= 3 ? 1.15 : 1.35, centerVertically: given.count >= 3, font: font)
         }
         drawAddress(shift: Postcard.senderShift(for: given.count))
     }
