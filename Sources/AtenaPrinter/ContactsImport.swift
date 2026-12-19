@@ -41,7 +41,7 @@ enum ContactsImporter {
             let lines = addr.street.split(whereSeparator: \.isNewline).map(String.init)
             r.address1 = addr.state + addr.city + addr.subLocality + (lines.first ?? "")
             r.address2 = lines.dropFirst().joined(separator: " ")
-            if includeRelations { r.renmei = relationNames(c) }
+            if includeRelations { r.renmei = relationNames(c).map(GivenName.init) }
             out.append(r)
         }
         return out

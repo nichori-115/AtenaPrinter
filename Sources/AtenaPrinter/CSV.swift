@@ -58,7 +58,7 @@ enum CSVImporter {
         var lines = [header.joined(separator: ",")]
         for r in list {
             var row = [r.postalCode, r.address1, r.address2, r.lastName, r.firstName]
-            row += (0..<maxRenmei).map { $0 < r.renmei.count ? r.renmei[$0] : "" }
+            row += (0..<maxRenmei).map { $0 < r.renmei.count ? r.renmei[$0].text : "" }
             var label = ""
             if let id = r.senderID {
                 guard let pattern = senders.first(where: { $0.id == id }) else { throw CSVError.ambiguousSender }
@@ -111,7 +111,9 @@ enum CSVImporter {
                     unresolved.insert(label)
                 }
             }
-            rec.renmei = renmeiCols.flatMap { v($0).split(whereSeparator: { "・/／,、".contains($0) }).map(String.init) }
+            rec.renmei = renmeiCols.flatMap {
+                v($0).split(whereSeparator: { "・/／,、".contains($0) }).map { GivenName(String($0)) }
+            }
             return rec
         }
         return (recipients, unresolved)
