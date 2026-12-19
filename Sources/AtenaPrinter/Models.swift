@@ -45,14 +45,16 @@ struct PostcardFont: Identifiable, Hashable {
 }
 
 struct PrintSettings: Codable, Hashable {
-    static func installedFontNames() -> Set<String> {
+    private static let installedNames: Set<String> = {
         let postScriptNames = CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? []
         let families = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
         return Set(postScriptNames).union(families)
-    }
+    }()
+
+    static func installedFontNames() -> Set<String> { installedNames }
 
     static func isFontInstalled(_ name: String) -> Bool {
-        installedFontNames().contains(name)
+        installedNames.contains(name)
     }
 
     static func preferredFontName(_ name: String, installed: Set<String>) -> String {
@@ -60,7 +62,7 @@ struct PrintSettings: Codable, Hashable {
     }
 
     static func availableFonts() -> [PostcardFont] {
-        let installed = installedFontNames()
+        let installed = installedNames
         let candidates = [
             ("ヒラギノ明朝", ["Hiragino Mincho ProN", "HiraMinProN-W3"]),
             ("游明朝", ["YuMin-Medium", "YuMincho"]),
@@ -74,7 +76,7 @@ struct PrintSettings: Codable, Hashable {
                 fonts.append(PostcardFont(id: name, label: label))
             }
         }
-        return fonts
+        return fonts.isEmpty ? [PostcardFont(id: "Hiragino Mincho ProN", label: "ヒラギノ明朝")] : fonts
     }
 
     /// Printer offset in millimetres (positive = right / down).
