@@ -124,14 +124,13 @@ struct RecipientEditor: View {
             } header: { Text("お名前") }
 
             Section {
-                TextField("郵便番号", text: $recipient.postalCode, prompt: Text("1000001"))
-                    .focused($field, equals: .postalCode)
+                ZipAddressFields(postalCode: $recipient.postalCode, address: $recipient.address1, focus: $field)
                 TextField("住所", text: $recipient.address1, prompt: Text("東京都千代田区千代田1-1"))
                     .focused($field, equals: .address)
                 TextField("建物名・部屋番号", text: $recipient.address2, prompt: Text("〇〇マンション101"))
                     .focused($field, equals: .building)
             } header: { Text("ご住所") } footer: {
-                Text("数字はそのまま入力してください。印刷時に漢数字（1→一）に変わります。").font(.caption)
+                Text("郵便番号を入れると住所が自動で入ります。番地の数字はそのまま入力してください（印刷時に漢数字になります）。").font(.caption)
             }
 
             if senders.count > 1 {
@@ -208,7 +207,7 @@ struct SenderStep: View {
                         .buttonStyle(.borderless)
                 }
                 Section("ご住所") {
-                    TextField("郵便番号", text: sender.postalCode)
+                    ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
                     TextField("住所", text: sender.address1)
                     TextField("建物名・部屋番号", text: sender.address2)
                 }
@@ -318,6 +317,7 @@ struct PrintStep: View {
                             Text("真ん中").tag(SingleCharPosition.center)
                         }
                         Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
+                        ZipDataSettingRow()
                     }
                 }
             }
