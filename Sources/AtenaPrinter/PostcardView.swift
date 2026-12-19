@@ -164,7 +164,7 @@ struct PostcardView: View {
         if !a2.isEmpty {
             Vertical.drawColumn(ctx, a2, x: 27.5 * s, top: (top + af * 2) * s, fontSize: af * s, pitch: af * s, fontName: font)
         }
-        let given = sender.givenNames.filter { !$0.isEmpty }
+        let given = sender.givenNames.map(\.text).filter { !$0.isEmpty }
         if !sender.lastName.isEmpty || !given.isEmpty {
             drawNames(ctx, s, lastName: sender.lastName, given: given, honorific: "",
                       centerX: given.count > 1 ? 15 : 17, top: 80, bottom: 124, maxFont: 5.5, maxWidth: 16, font: font)
