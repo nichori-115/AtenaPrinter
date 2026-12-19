@@ -159,7 +159,7 @@ struct PostcardView: View {
         }
         let p: CGFloat
         if !isSender && n >= 3 {
-            p = min(f * 1.30, (available - fixed * f) / (lastLen + maxGiven))
+            p = min(f * (n >= 4 ? 2.0 : 1.6), (available - fixed * f) / (lastLen + maxGiven))
         } else {
             p = height(f * 1.04) <= available ? f * 1.04 : f
         }

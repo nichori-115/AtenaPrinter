@@ -183,7 +183,7 @@ enum PostcardChecks {
         case 5:
             // Identical first/last characters isolate spacing from differences in glyph shapes.
             func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {
-                let rows = (600..<880).filter { hasInk(columns, $0..<($0 + 1)) }
+                let rows = (560..<1040).filter { hasInk(columns, $0..<($0 + 1)) }
                 guard let top = rows.first, let bottom = rows.last else { fatalError("Missing given name") }
                 return (top, bottom)
             }
