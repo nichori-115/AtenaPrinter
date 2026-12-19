@@ -1,15 +1,35 @@
 import AppKit
+import CoreText
 import PDFKit
 
 @main
 enum PostcardChecks {
     static let longAddress = "神奈川県横浜市港北区新横浜駅前通町1-12-34"
 
+    static func checkFonts() throws {
+        let fonts = PrintSettings.availableFonts()
+        precondition(!fonts.isEmpty && fonts.allSatisfy { PrintSettings.isFontInstalled($0.id) })
+
+        let start = ContinuousClock.now
+        let yuMincho = Vertical.resolveFont("YuMincho", size: 12)
+        precondition(start.duration(to: .now) < .seconds(1), "YuMincho lookup stalled")
+        if !PrintSettings.isFontInstalled("YuMincho"), PrintSettings.isFontInstalled("HiraMinProN-W3") {
+            precondition((CTFontCopyPostScriptName(yuMincho) as String) == "HiraMinProN-W3")
+        }
+
+        let sans = CTFontCopyPostScriptName(Vertical.resolveFont("Hiragino Sans", size: 12)) as String
+        precondition(sans != "HiraginoSans-W0")
+        if PrintSettings.isFontInstalled("HiraginoSans-W3") {
+            let data = Data(#"{"fontName":"Hiragino Sans"}"#.utf8)
+            let legacy = try JSONDecoder().decode(PrintSettings.self, from: data)
+            precondition(sans == "HiraginoSans-W3" && legacy.fontName == sans)
+            precondition(fonts.filter { $0.label == "ヒラギノ角ゴ" }.map(\.id) == [sans])
+        }
+    }
+
     static func checkAddresses() throws {
         let legacy = try JSONDecoder().decode(PrintSettings.self, from: Data("{}".utf8))
         precondition(legacy.addressDigits == .kanji)
-        let fonts = PrintSettings.availableFonts()
-        precondition(!fonts.isEmpty && fonts.allSatisfy { NSFont(name: $0.id, size: 12) != nil })
         for (address, expected) in [
             ("1丁目10番20号", "一丁目十番二十号"),
             ("3丁目12番5号", "三丁目十二番五号"),
@@ -45,6 +65,7 @@ enum PostcardChecks {
 
     @MainActor static func main() throws {
         _ = NSApplication.shared
+        try checkFonts()
         try checkAddresses()
         var cards: [Recipient] = []
         var senders: [UUID: Sender] = [:]

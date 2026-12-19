@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AppKit
 import Combine
+import CoreText
 
 struct Sender: Identifiable, Codable, Hashable {
     var id = UUID()
@@ -44,21 +45,36 @@ struct PostcardFont: Identifiable, Hashable {
 }
 
 struct PrintSettings: Codable, Hashable {
+    static func installedFontNames() -> Set<String> {
+        let postScriptNames = CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? []
+        let families = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
+        return Set(postScriptNames).union(families)
+    }
+
+    static func isFontInstalled(_ name: String) -> Bool {
+        installedFontNames().contains(name)
+    }
+
+    static func preferredFontName(_ name: String, installed: Set<String>) -> String {
+        name == "Hiragino Sans" && installed.contains("HiraginoSans-W3") ? "HiraginoSans-W3" : name
+    }
+
     static func availableFonts() -> [PostcardFont] {
+        let installed = installedFontNames()
         let candidates = [
             ("ヒラギノ明朝", ["Hiragino Mincho ProN", "HiraMinProN-W3"]),
-            ("游明朝", ["YuMincho", "YuMin-Medium"]),
+            ("游明朝", ["YuMin-Medium", "YuMincho"]),
             ("游教科書体", ["YuKyokasho-Medium", "YuKyokasho", "YuKyokasho Yoko"]),
-            ("ヒラギノ角ゴ", ["Hiragino Sans", "HiraginoSans-W3"]),
-            ("ヒラギノ丸ゴ", ["Hiragino Maru Gothic ProN", "HiraMaruProN-W4"])
+            ("ヒラギノ角ゴ", ["HiraginoSans-W3", "Hiragino Sans"]),
+            ("ヒラギノ丸ゴ", ["HiraMaruProN-W4", "Hiragino Maru Gothic ProN"])
         ]
         var fonts: [PostcardFont] = []
         for (label, names) in candidates {
-            if let name = names.first(where: { NSFont(name: $0, size: 12) != nil }) {
+            if let name = names.first(where: { installed.contains($0) }) {
                 fonts.append(PostcardFont(id: name, label: label))
             }
         }
-        return fonts.isEmpty ? [PostcardFont(id: "Hiragino Mincho ProN", label: "ヒラギノ明朝")] : fonts
+        return fonts
     }
 
     /// Printer offset in millimetres (positive = right / down).
@@ -80,7 +96,8 @@ struct PrintSettings: Codable, Hashable {
         let c = try d.container(keyedBy: CodingKeys.self)
         offsetX = try c.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0
         offsetY = try c.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0
-        fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? "Hiragino Mincho ProN"
+        let savedName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? "Hiragino Mincho ProN"
+        fontName = Self.preferredFontName(savedName, installed: Self.installedFontNames())
         addressDigits = try c.decodeIfPresent(AddressDigitStyle.self, forKey: .addressDigits) ?? .kanji
         showGuides = try c.decodeIfPresent(Bool.self, forKey: .showGuides) ?? true
         nameAlign = try c.decodeIfPresent(NameAlign.self, forKey: .nameAlign) ?? .justify

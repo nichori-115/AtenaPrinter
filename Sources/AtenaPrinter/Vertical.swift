@@ -117,12 +117,15 @@ enum Vertical {
     }
 
     static func resolveFont(_ name: String, size: CGFloat) -> CTFont {
-        if let font = NSFont(name: name, size: size)
-            ?? NSFont(name: "Hiragino Mincho ProN", size: size)
-            ?? NSFont(name: "HiraMinProN-W3", size: size) {
-            return font as CTFont
+        let installed = PrintSettings.installedFontNames()
+        let mappedName = PrintSettings.preferredFontName(name, installed: installed)
+        for candidate in [mappedName, "HiraMinProN-W3", "Hiragino Mincho ProN"] {
+            // Looking up a missing Apple font by name can prompt macOS to download it.
+            if installed.contains(candidate), let font = NSFont(name: candidate, size: size) {
+                return font as CTFont
+            }
         }
-        return CTFontCreateWithName(name as CFString, size, nil)
+        return NSFont.systemFont(ofSize: size) as CTFont
     }
 
     static func drawPostalDigit(_ ctx: GraphicsContext, _ digit: Character, centerX: CGFloat, centerY: CGFloat,
