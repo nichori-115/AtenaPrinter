@@ -63,7 +63,8 @@ struct PostalChecks {
         }, wait: { waits.append($0) })
         await refresh.start().value
         precondition(downloads == 0 && refresh.isReady)
-        try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: url.path)
+        let old = Date(timeIntervalSinceReferenceDate: 0)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
         await refresh.start().value
         guard case .failed = refresh.state else { fatalError("Accepted corrupt refresh") }
         precondition(downloads == 4 && waits == [5, 30, 180])
