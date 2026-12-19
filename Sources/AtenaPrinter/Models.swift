@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import AppKit
+import Combine
 
 struct Sender: Identifiable, Codable, Hashable {
     var id = UUID()
@@ -63,10 +65,10 @@ enum SingleCharPosition: String, Codable, CaseIterable {
 
 @MainActor
 final class Store: ObservableObject {
-    @Published var recipients: [Recipient] = [] { didSet { save() } }
+    @Published var recipients: [Recipient] = [] { didSet { scheduleSave() } }
     /// 差出人パターン (例: 家族 / 自分だけ / 実家)
-    @Published var senders: [Sender] = [Sender()] { didSet { save() } }
-    @Published var defaultSenderID: UUID? { didSet { save() } }
+    @Published var senders: [Sender] = [Sender()] { didSet { scheduleSave() } }
+    @Published var defaultSenderID: UUID? { didSet { scheduleSave() } }
 
     var defaultSender: Sender { senders.first { $0.id == defaultSenderID } ?? senders.first ?? Sender() }
     /// The sender printed on a recipient's card: its chosen pattern, else the default.
@@ -80,7 +82,7 @@ final class Store: ObservableObject {
                     if let i = self.senders.firstIndex(where: { $0.id == id }) { self.senders[i] = v }
                 })
     }
-    @Published var settings = PrintSettings() { didSet { save() } }
+    @Published var settings = PrintSettings() { didSet { scheduleSave() } }
 
     private struct Snapshot: Codable {
         var recipients: [Recipient]
@@ -90,7 +92,11 @@ final class Store: ObservableObject {
         var settings: PrintSettings
     }
 
-    private var url: URL {
+    private let url: URL
+    private var pendingSave: Task<Void, Never>?
+    private var lifecycle: AnyCancellable?
+
+    private static func defaultURL() -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AtenaPrinter", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -98,7 +104,13 @@ final class Store: ObservableObject {
     }
     private var loading = false
 
-    init() {
+    init(fileURL: URL? = nil) {
+        url = fileURL ?? Self.defaultURL()
+        // Keep this observer on the store: the last window can close before the app quits.
+        let notifications = NotificationCenter.default
+        lifecycle = notifications.publisher(for: NSApplication.willTerminateNotification)
+            .merge(with: notifications.publisher(for: NSApplication.didResignActiveNotification))
+            .sink { [weak self] _ in self?.flushPendingSave() }
         loading = true
         if let data = try? Data(contentsOf: url),
            let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
@@ -127,9 +139,27 @@ final class Store: ObservableObject {
         })
     }
 
-    private func save() {
+    private func scheduleSave() {
         guard !loading else { return }
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.flushPendingSave()
+        }
+    }
+
+    private func flushPendingSave() {
+        guard let pendingSave else { return }
+        pendingSave.cancel()
         let s = Snapshot(recipients: recipients, sender: nil, senders: senders, defaultSenderID: defaultSenderID, settings: settings)
-        if let data = try? JSONEncoder().encode(s) { try? data.write(to: url, options: .atomic) }
+        do {
+            try JSONEncoder().encode(s).write(to: url, options: .atomic)
+            self.pendingSave = nil
+        } catch {
+            // Leave the save pending so a later edit or lifecycle notification retries it.
+            NSLog("住所録を保存できませんでした: %@", error.localizedDescription)
+        }
     }
 }
