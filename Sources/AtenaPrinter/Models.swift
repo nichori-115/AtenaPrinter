@@ -106,10 +106,6 @@ final class Store: ObservableObject {
             senders = s.senders ?? [s.sender ?? Sender()]
             if senders.isEmpty { senders = [Sender()] }
             defaultSenderID = s.defaultSenderID
-        } else {
-            recipients = [Recipient(postalCode: "1000001", address1: "東京都千代田区千代田1-1",
-                                    address2: "サンプルマンション101", lastName: "山田",
-                                    firstName: "太郎", renmei: ["花子", "一郎"])]
         }
         if !senders.contains(where: { $0.id == defaultSenderID }) { defaultSenderID = senders.first?.id }
         loading = false
