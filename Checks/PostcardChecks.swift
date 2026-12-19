@@ -33,7 +33,7 @@ enum PostcardChecks {
         print("4 postcard pages: paper size, both postal codes and sender margins passed")
     }
 
-    // Rasterize the actual print output at 10 px/mm. PDF coordinates start at the bottom.
+    // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
     static func checkInk(_ page: CGPDFPage, largeFamily: Bool) {
         let box = page.getBoxRect(.mediaBox)
         precondition(abs(box.width * 25.4 / 72 - 100) < 0.01 && abs(box.height * 25.4 / 72 - 148) < 0.01)
@@ -44,11 +44,12 @@ enum PostcardChecks {
         ctx.scaleBy(x: 1000 / box.width, y: 1480 / box.height)
         ctx.drawPDFPage(page)
         ctx.flush()
+        let stride = ctx.bytesPerRow
         defer { withExtendedLifetime(ctx) {} }
         let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
         func hasInk(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
             for y in rows {
-                for x in columns where pixels[(1479 - y) * 1000 + x] < 150 { return true }
+                for x in columns where pixels[y * stride + x] < 150 { return true }
             }
             return false
         }
