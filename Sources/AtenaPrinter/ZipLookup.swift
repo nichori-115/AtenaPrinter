@@ -7,8 +7,8 @@ import SwiftUI
 /// Only the full national file is downloaded. No lookup sends a request.
 @MainActor
 final class ZipLookup: ObservableObject {
-    static let shared = ZipLookup(csvURL: URL.applicationSupportDirectory
-        .appending(path: "AtenaPrinter/utf_ken_all.csv"))
+    static let shared = ZipLookup(csvURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("AtenaPrinter/utf_ken_all.csv"))
     nonisolated static let sourceURL = URL(string: "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip")!
 
     enum State: Equatable { case missing, downloading, loading, ready(Int), failed(String) }
