@@ -164,7 +164,8 @@ enum Vertical {
                 var offset = CGSize.zero, advance = CGSize.zero
                 CTFontGetVerticalTranslationsForGlyphs(runFont, &glyph, &offset, 1)
                 CTFontGetAdvancesForGlyphs(runFont, .vertical, &glyph, &advance, 1)
-                var origin = CGPoint(x: -offset.width, y: advance.width / 2 - offset.height)
+                // Core Text translates from the top-center pen to the glyph origin in y-up space.
+                var origin = CGPoint(x: offset.width, y: advance.width / 2 + offset.height)
                 CTFontDrawGlyphs(runFont, &glyph, &origin, 1, cg)
             }
         }
