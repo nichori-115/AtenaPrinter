@@ -123,7 +123,11 @@ final class ZipLookup: ObservableObject {
         return parsed
     }
 
-    /// Parse KEN_ALL (UTF-8 edition). Columns: 0 団体コード, 2 郵便番号, 6 都道府県, 7 市区町村, 8 町域.
+    /// Parse KEN_ALL (UTF-8 edition). Columns: 0 団体コード, 2 郵便番号, 6 都道府県, 7 市区町村, 8 町域,
+    /// 12 一つの郵便番号で二以上の町域を表す場合の表示 (1 = this code covers several 町域).
+    ///
+    /// A code that covers several 町域 maps to 都道府県＋市区町村 only, so the app never fills in
+    /// one town out of several and prints a wrong address. The user types the town themselves.
     nonisolated static func parse(_ data: Data) throws -> [String: String] {
         guard let text = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
         var t: [String: String] = [:]
@@ -136,7 +140,14 @@ final class ZipLookup: ObservableObject {
             let code = field(2), prefecture = field(6), city = field(7), town = field(8)
             guard code.utf8.count == 7, code.utf8.allSatisfy({ (48...57).contains($0) }),
                   !prefecture.isEmpty, !city.isEmpty, !town.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            if t[code] == nil { t[code] = prefecture + city + cleanTown(town) }
+            let base = prefecture + city
+            let address = field(12) == "1" ? base : base + cleanTown(town)
+            if let existing = t[code] {
+                // Same code on several rows with different 町域, even without the flag: keep only what they share.
+                if existing != address { t[code] = existing.hasPrefix(base) ? base : prefecture }
+            } else {
+                t[code] = address
+            }
         }
         // The nationwide dataset has ~120k distinct codes. Reject partial files and monthly deltas.
         guard t.count >= 100_000 else { throw CocoaError(.fileReadCorruptFile) }
