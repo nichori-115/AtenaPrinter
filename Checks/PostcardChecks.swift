@@ -150,16 +150,7 @@ enum PostcardChecks {
         var sender = Sender()
         sender.enabled = false
         func ink(_ last: String, _ first: String) -> (surname: Int, honorific: Int) {
-            var card = Recipient.sample
-            card.lastName = last
-            card.firstName = first
-            card.renmei = []
-            card.postalCode = "1234567"
-            card.address1 = "東京都千代田区千代田1-1"
-            card.address2 = ""
-            let data = Printer.makePDF([card], senderFor: { _ in sender }, settings: PrintSettings())
-            guard let page = PDFDocument(data: data)?.page(at: 0)?.pageRef else { fatalError("Missing name page") }
-            return nameInk(page)
+            nameInk(page(last: last, first: first, sender: sender))
         }
         let minamiTaro = ink("南", "太郎")
         let minamiKaoru = ink("南", "薫")
@@ -170,15 +161,40 @@ enum PostcardChecks {
         precondition(abs(minamiTaro.honorific - minamiKaoru.honorific) <= 15, "南太郎 and 南薫 様 bottoms differ by more than 1.5 mm")
         precondition(abs(yamadaTaro.surname - yamadaKaoru.surname) <= 15, "山田太郎 and 山田薫 surname starts differ by more than 1.5 mm")
         precondition(abs(yamadaTaro.honorific - yamadaKaoru.honorific) <= 15, "山田太郎 and 山田薫 様 bottoms differ by more than 1.5 mm")
-        // Old compact 南薫 sat in a bottom cluster: surname ink started near 79.2 mm, 様 ended near 116.8 mm.
         precondition(minamiKaoru.surname < 450, "南薫 surname still starts in the old compact bottom cluster")
-        precondition(minamiKaoru.honorific > 792, "南薫 様 is not lower than the old compact bottom cluster")
+        precondition(minamiKaoru.honorific < 1160, "南薫 様 extends past the 116 mm layout bottom")
         precondition(abs(minamiKaoru.honorific - minamiTaro.honorific) <= 15, "南薫 様 bottom does not match 南太郎")
         precondition(abs(yamadaTaro.surname - igarashi.surname) <= 15, "山田太郎 and 五十嵐友哉 surname starts differ by more than 1.5 mm")
+        let taroBands = nameBands(page(last: "南", first: "太郎", sender: sender))
+        let kaoruBands = nameBands(page(last: "南", first: "薫", sender: sender))
+        precondition(taroBands.count == 4, "南太郎 should show 南, 太, 郎, and 様")
+        precondition(kaoruBands.count == 3, "南薫 should show 南, 薫, and 様")
+        let taroMid = (taroBands[1].top + taroBands[2].bottom) / 2
+        let kaoruMid = (kaoruBands[1].top + kaoruBands[1].bottom) / 2
+        precondition(abs(taroMid - kaoruMid) <= 15, "南薫 is not centered in the 太郎 band")
         print("recipient name balance: surname starts and 様 bottoms agree")
     }
 
+    @MainActor static func page(last: String, first: String, sender: Sender) -> CGPDFPage {
+        var card = Recipient.sample
+        card.lastName = last
+        card.firstName = first
+        card.renmei = []
+        card.postalCode = "1234567"
+        card.address1 = "東京都千代田区千代田1-1"
+        card.address2 = ""
+        let data = Printer.makePDF([card], senderFor: { _ in sender }, settings: PrintSettings())
+        guard let page = PDFDocument(data: data)?.page(at: 0)?.pageRef else { fatalError("Missing name page") }
+        return page
+    }
+
     static func nameInk(_ page: CGPDFPage) -> (surname: Int, honorific: Int) {
+        let bands = nameBands(page)
+        guard let surname = bands.first?.top, let honorific = bands.last?.bottom else { fatalError("Missing recipient name ink") }
+        return (surname, honorific)
+    }
+
+    static func nameBands(_ page: CGPDFPage) -> [(top: Int, bottom: Int)] {
         let box = page.getBoxRect(.mediaBox)
         let ctx = CGContext(data: nil, width: 1000, height: 1480, bitsPerComponent: 8, bytesPerRow: 1000,
                             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
@@ -196,9 +212,25 @@ enum PostcardChecks {
             }
             return false
         }
-        let rows = (300..<1200).filter { hasInk(400..<780, $0..<($0 + 1)) }
-        guard let surname = rows.first, let honorific = rows.last else { fatalError("Missing recipient name ink") }
-        return (surname, honorific)
+        var bands: [(top: Int, bottom: Int)] = []
+        var start: Int?
+        var empty = 0
+        for y in 300..<1200 {
+            if hasInk(500..<640, y..<(y + 1)) {
+                if start == nil { start = y }
+                empty = 0
+            } else if let top = start {
+                empty += 1
+                if empty >= 8 {
+                    let bottom = y - empty
+                    if bottom - top + 1 >= 8 { bands.append((top, bottom)) }
+                    start = nil
+                    empty = 0
+                }
+            }
+        }
+        if let top = start { bands.append((top, 1199)) }
+        return bands
     }
 
     // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
