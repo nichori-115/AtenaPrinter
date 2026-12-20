@@ -226,7 +226,7 @@ struct PostcardView: View {
                               honorific: "", summary: settings.senderFamilyAbbreviation ? "家族一同" : nil)
         let large = block.count >= 3
         drawNames(ctx, s, block, centerX: large ? 14.2 : (block.count == 2 ? 14 : 17),
-                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 17.5 : 16,
+                  top: 80, bottom: Postcard.senderBottom, maxFont: 3.6, maxWidth: large ? 17.5 : 16,
                   leftLimit: 5.5, colRatio: large ? 1.05 : 1.35, isSender: true)
 
         let shift = Postcard.senderShift(for: block.count)
