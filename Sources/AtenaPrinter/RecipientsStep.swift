@@ -107,6 +107,9 @@ struct RecipientsStep: View {
                     Divider()
                     Button("CSVに書き出す (バックアップ)…") { exportCSV() }
                     Divider()
+                    Button("住所録を空にする…") { clearAddressBook() }
+                        .disabled(store.recipients.isEmpty)
+                    Divider()
                     Button("住所録の保存場所…") { ui.showStorage = true }
                     Button("保存場所をFinderで表示") { store.revealInFinder() }
                 } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
@@ -358,20 +361,24 @@ struct RecipientsStep: View {
             let data = try Data(contentsOf: url)
             guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS)
             else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-            let (new, unresolved) = try CSVImporter.recipients(from: text, senders: store.senders)
-            if !unresolved.isEmpty {
-                let alert = NSAlert()
-                alert.messageText = "一致する差出人を特定できません"
-                alert.informativeText = "該当するパターン：\(unresolved.sorted().joined(separator: "、"))\nこの宛先には「いつもの差出人」を使います。"
-                alert.addButton(withTitle: "キャンセル")
-                alert.addButton(withTitle: "取り込む")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
-            }
-            store.recipients.append(contentsOf: new)
-            if let first = new.first { ui.reveal(first.id) }
+            ui.csvImportFileName = url.lastPathComponent
+            ui.csvImportText = text
+            ui.showCSVImport = true
         } catch {
             NSAlert(error: error).runModal()
         }
+    }
+    private func clearAddressBook() {
+        guard !store.recipients.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "住所録を空にしますか？"
+        alert.informativeText = "\(store.recipients.count)件の宛先をすべて削除します。差出人のパターンは残ります。"
+        alert.addButton(withTitle: "キャンセル")
+        alert.addButton(withTitle: "空にする")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        store.clearRecipients()
+        ui.selection = []
+        ui.pendingDeleteIDs = []
     }
     private func exportCSV() {
         let panel = NSSavePanel()
