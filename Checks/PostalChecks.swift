@@ -28,6 +28,11 @@ struct PostalChecks {
         for code in 1200000..<1300000 {
             rows += "99999,\"123  \",\"\(code)\",a,b,c,\"架空県\",\"見本市\",\"見本町（１丁目）\",0,0,0,0,0,0\r\n"
         }
+        // One code covering several 町域 (flag in column 12), and one repeated without the flag.
+        rows += "99998,\"234  \",\"2345678\",a,b,c,\"架空府\",\"見本市架空区\",\"見本一町\",0,0,0,1,0,0\r\n"
+        rows += "99998,\"234  \",\"2345678\",a,b,c,\"架空府\",\"見本市架空区\",\"見本二町\",0,0,0,1,0,0\r\n"
+        rows += "99998,\"234  \",\"2345679\",a,b,c,\"架空府\",\"見本市架空区\",\"見本三町\",0,0,0,0,0,0\r\n"
+        rows += "99998,\"234  \",\"2345679\",a,b,c,\"架空府\",\"見本市架空区\",\"見本四町\",0,0,0,0,0,0\r\n"
         let data = Data(rows.utf8)
         let corrupt = Data("bad".utf8)
         try corrupt.write(to: url)
@@ -41,11 +46,13 @@ struct PostalChecks {
         let task = zip.start()
         precondition(task == zip.start(force: true))
         await task.value
-        precondition(attempts == 2 && waits == [5] && zip.state == .ready(100000))
+        precondition(attempts == 2 && waits == [5] && zip.state == .ready(100002))
         let hit = zip.lookup("１２３－４５６７")
         precondition(hit == .found("架空県見本市見本町"))
         precondition(zip.lookup("123-4567") == hit && zip.lookup("123a4567") == .incomplete)
         precondition(zip.lookup("0000000") == .notFound)
+        precondition(zip.lookup("2345678") == .found("架空府見本市架空区"))
+        precondition(zip.lookup("2345679") == .found("架空府見本市架空区"))
         let editor = ZipFieldModel()
         var address = "入力済み"
         let binding = Binding(get: { address }, set: { address = $0 })
@@ -73,7 +80,7 @@ struct PostalChecks {
         let cancelled = refresh.start(force: true)
         refresh.cancel()
         await cancelled.value
-        precondition(downloads == 4 && refresh.state == .ready(100000))
+        precondition(downloads == 4 && refresh.state == .ready(100002))
         print("Offline postal checks passed")
 
         if CommandLine.arguments.contains("--live") {
