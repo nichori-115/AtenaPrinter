@@ -1,5 +1,7 @@
 # 年賀はがきの位置確認
 
+配置の規則は [LayoutRules.md](LayoutRules.md) にあります。
+
 `./Checks/postcard.sh /tmp/atena-sample.pdf` で、架空の差出人が1人・2人・3人・5人の例や、連名・法人宛・長い住所・英字を含む建物名の例を全9ページ出力します（macOS、Command Line Tools のみで実行可）。既存ファイルには上書きしません。出力先を省くと検査だけ行います。住所録やプリンタにはアクセスしません。
 
 - 宛先は日本郵便の[郵便番号枠・図2](https://www.post.japanpost.jp/service/search/zipcode/zipmanual/p05.html)の内寸基準。左端は 100 − 8 − 47.7 = 44.3 mm、上端は 12 mm。枠の内寸は 5.7 × 8 mm です。枠とハイフンは画面だけに表示します。
