@@ -45,8 +45,10 @@ final class UIState: ObservableObject {
     @Published var showCSVImport = false
     @Published var csvImportFileName = ""
     @Published var csvImportText = ""
+    @Published var showStorage = false
     @Published var previewIndex = 0
     @Published var editingSenderID: UUID?
+    @Published var pendingDeleteIDs: Set<Recipient.ID> = []
 
     func reveal(_ id: Recipient.ID) {
         filter = .all
@@ -64,26 +66,46 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            switch ui.step {
-            case .recipients: RecipientsStep(ui: ui)
-            case .sender: SenderStep(ui: ui)
-            case .print: PrintStep(ui: ui)
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("", selection: $ui.step) {
-                    ForEach(Step.allCases) { Text($0.title).tag($0) }
+            switch store.accessState {
+            case .ready:
+                Group {
+                    switch ui.step {
+                    case .recipients: RecipientsStep(ui: ui)
+                    case .sender: SenderStep(ui: ui)
+                    case .print: PrintStep(ui: ui)
+                    }
                 }
-                .pickerStyle(.segmented).frame(width: 340)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Picker("", selection: $ui.step) {
+                            ForEach(Step.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented).frame(width: 340)
+                    }
+                }
+                .sheet(isPresented: $ui.showContacts) {
+                    ContactsImportSheet(isPresented: $ui.showContacts, onImport: ui.reveal)
+                }
+                .sheet(isPresented: $ui.showCSVImport) {
+                    CSVImportSheet(isPresented: $ui.showCSVImport, fileName: ui.csvImportFileName,
+                                   text: ui.csvImportText, onImport: ui.reveal)
+                }
+                .sheet(isPresented: $ui.showStorage) {
+                    StorageSettingsSheet(isPresented: $ui.showStorage)
+                }
+                .background {
+                    Group {
+                        Button("") { ui.step = .recipients }.keyboardShortcut("1", modifiers: .command)
+                        Button("") { ui.step = .sender }.keyboardShortcut("2", modifiers: .command)
+                        Button("") { ui.step = .print }.keyboardShortcut("3", modifiers: .command)
+                    }
+                    .hidden()
+                }
+            case .missingCustomFile(let url):
+                MissingFileView(url: url)
+            case .unreadableFile(let url, let message):
+                UnreadableFileView(url: url, message: message)
             }
-        }
-        .sheet(isPresented: $ui.showContacts) {
-            ContactsImportSheet(isPresented: $ui.showContacts, onImport: ui.reveal)
-        }
-        .sheet(isPresented: $ui.showCSVImport) {
-            CSVImportSheet(isPresented: $ui.showCSVImport, fileName: ui.csvImportFileName,
-                           text: ui.csvImportText, onImport: ui.reveal)
         }
     }
 }
@@ -113,7 +135,7 @@ struct RecipientEditor: View {
                 }
                 ForEach(Array(recipient.renmei.enumerated()), id: \.element.id) { i, name in
                     HStack {
-                        TextField("連名 \(i + 1)", text: $recipient.renmei[textFor: name.id], prompt: Text("名のみ (例: 花子)"))
+                        TextField("連名 \(i + 1)", text: $recipient.renmei[textFor: name.id], prompt: Text("名のみ（別姓は「佐藤 花子」）"))
                             .focused($field, equals: .family(name.id))
                         Button {
                             if field == .family(name.id) { field = nil }
@@ -132,7 +154,11 @@ struct RecipientEditor: View {
                         Text(recipient.honorific).tag(recipient.honorific)
                     }
                 }
-            } header: { Text("お名前") }
+            } header: { Text("お名前") } footer: {
+                if !recipient.renmei.isEmpty {
+                    Text("夫婦別姓などは連名に「姓 名」（スペース区切り）と入れると別姓で印刷されます。").font(.caption)
+                }
+            }
 
             Section {
                 ZipAddressFields(postalCode: $recipient.postalCode, address: $recipient.address1, focus: $field)
@@ -207,7 +233,7 @@ struct SenderStep: View {
                     ForEach(Array(sender.wrappedValue.givenNames.enumerated()), id: \.element.id) { j, name in
                         HStack {
                             TextField(j == 0 ? "名" : "連名 \(j)", text: sender.givenNames[textFor: name.id],
-                                      prompt: Text(j == 0 ? "誠" : "名のみ"))
+                                      prompt: Text(j == 0 ? "誠" : "名のみ（別姓は「佐藤 花子」）"))
                             if j > 0 {
                                 Button { sender.wrappedValue.givenNames.removeAll { $0.id == name.id } } label: { Image(systemName: "minus.circle.fill") }
                                     .buttonStyle(.borderless).foregroundStyle(.secondary)
@@ -284,18 +310,36 @@ struct PrintStep: View {
                         Text("喪中 \(mourning)件・送らない \(off)件 は除外しています").font(.caption).foregroundStyle(.secondary)
                     }
                     if problems > 0 {
-                        Label("住所や郵便番号が未入力の宛先が \(problems)件 あります", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange).font(.callout)
+                        HStack {
+                            Label("住所や郵便番号が未入力の宛先が \(problems)件 あります", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange).font(.callout)
+                            Spacer()
+                            Button("確認する") {
+                                ui.filter = .needsReview
+                                ui.search = ""
+                                ui.step = .recipients
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
                 }
 
                 Section {
-                    StepRow(n: 1, title: "普通紙で試し刷り", detail: "1枚目だけを印刷します。はがきに重ねて位置を確認してください。") {
+                    StepRow(n: 1, title: "普通紙で試し刷り",
+                            detail: "1枚目だけを印刷します。実物のはがきに重ねて位置を確認してください。") {
                         Button("試し刷り") {
                             if let f = targets.first { Printer.print([f], senderFor: store.sender(for:), settings: store.settings) }
                         }.disabled(targets.isEmpty)
                     }
-                    StepRow(n: 2, title: "ずれていたら補正", detail: "右にずれたら「横」を−に、下にずれたら「縦」を−にします。") { EmptyView() }
+                    StepRow(n: 2, title: "ずれていたら補正", detail: "右にずれたら「横」を−に、下にずれたら「縦」を−にします。") {
+                        if store.settings.offsetX != 0 || store.settings.offsetY != 0 {
+                            Button("0に戻す") {
+                                store.settings.offsetX = 0
+                                store.settings.offsetY = 0
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
                     Stepper(value: $store.settings.offsetX, in: -10...10, step: 0.5) {
                         Text("横  \(store.settings.offsetX, specifier: "%+.1f") mm").monospacedDigit()
                     }
@@ -303,10 +347,20 @@ struct PrintStep: View {
                         Text("縦  \(store.settings.offsetY, specifier: "%+.1f") mm").monospacedDigit()
                     }
                     StepRow(n: 3, title: "はがきをセットして本番印刷",
-                            detail: "印刷画面で用紙サイズ「はがき」、拡大縮小「100%」を選んでください。") {
+                            detail: "用紙サイズ「はがき」（※「フチなし」は自動拡大されるため不可）・片面・100% になっていることを確認してください。") {
                         Button("\(targets.count)枚を印刷") { Printer.print(targets, senderFor: store.sender(for:), settings: store.settings) }
                             .buttonStyle(.borderedProminent).disabled(targets.isEmpty)
                     }
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .font(.callout)
+                        Text("本番のはがきに印刷する前に、必ず普通紙などで試し刷りして位置を確認してください。特に左下の差出人郵便番号枠には統一規格がなく、はがきの種類（年賀／通常／絵入り等）や給紙によってずれることがあります。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
                 } header: { Text("印刷の手順") }
 
                 Section {
@@ -342,6 +396,16 @@ struct PrintStep: View {
                         Toggle("差出人4人以上は「家族一同」にまとめる", isOn: $store.settings.senderFamilyAbbreviation)
                         Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
                         ZipDataSettingRow()
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("住所録の保存場所")
+                                Text(store.locationShortLabel)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("設定…") { ui.showStorage = true }
+                        }
                     }
                 }
             }
