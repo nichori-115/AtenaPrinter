@@ -111,15 +111,23 @@ struct PostcardView: View {
         let block = NameBlock(lastName: recipient.lastName, given: recipient.givenNames,
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
         let addressLeft = x - CGFloat(addressColumns - 1) * step - size / 2
-        let shiftRight = recipient.honorific != "御中" && !recipient.givenNames.isEmpty && block.count <= 2
+        let personal = recipient.honorific != "御中" && !recipient.givenNames.isEmpty
+        let shiftRight = personal && block.count <= 2
         let centerX: CGFloat = shiftRight ? min(58, addressLeft - 10) : 50
         let colRatio: CGFloat = block.count == 2 ? 1.25 : 1.30
-        let maxWidth: CGFloat = sender.enabled ? 32 : 34
-        let nameFont = min(8.5, maxWidth / (1 + CGFloat(block.count - 1) * colRatio))
-        let blockWidth = nameFont * (1 + CGFloat(block.count - 1) * colRatio)
-        let roomLimit = addressLeft - 6 - blockWidth
-        let preferredLeft: CGFloat = sender.enabled ? (block.count >= 3 ? 43 : 39) : 12
-        let leftLimit = sender.enabled ? max(39, min(preferredLeft, roomLimit)) : 12
+        let leftLimit: CGFloat
+        let maxWidth: CGFloat
+        if personal {
+            leftLimit = sender.enabled ? (block.count >= 3 ? 42 : 39) : 12
+            maxWidth = max(8, addressLeft - 6 - leftLimit)
+        } else {
+            maxWidth = sender.enabled ? 32 : 34
+            let nameFont = min(8.5, maxWidth / (1 + CGFloat(block.count - 1) * colRatio))
+            let blockWidth = nameFont * (1 + CGFloat(block.count - 1) * colRatio)
+            let roomLimit = addressLeft - 6 - blockWidth
+            let preferredLeft: CGFloat = sender.enabled ? (block.count >= 3 ? 43 : 39) : 12
+            leftLimit = sender.enabled ? max(39, min(preferredLeft, roomLimit)) : 12
+        }
         drawNames(ctx, s, block, centerX: centerX, top: 30, bottom: 118, maxFont: 8.5,
                   maxWidth: maxWidth, leftLimit: leftLimit,
                   colRatio: colRatio, isSender: false)
@@ -161,39 +169,110 @@ struct PostcardView: View {
         let fixed = gaps + honLen
         let units = max(lastLen + maxGiven + fixed, lastLen + gapLastGiven + summaryLen)
         guard units > 0 else { return }
-        let f = min(maxFont, available / units, maxWidth / (1 + (n - 1) * colRatio))
-        let colGap = f * colRatio
-        let span = (n - 1) * colGap
-        let firstX = max(centerX + span / 2, leftLimit + span + f / 2)
+        let personal = !isSender && maxGiven > 0
+        let columnGap: CGFloat = 1.15
+        var f = personal
+            ? min(maxFont, n <= 1 ? maxWidth : max(2.4, (maxWidth - (n - 1) * columnGap) / n))
+            : min(maxFont, available / units, maxWidth / (1 + (n - 1) * colRatio))
         let stretchHonorific = honLen > 1
 
-        func height(_ pitch: CGFloat) -> CGFloat {
-            let honPitch = stretchHonorific ? pitch : f
-            let tail = max(maxGiven * pitch + gapGivenHon * f + honLen * honPitch, summaryLen * (isSender ? pitch : f))
-            return lastLen * pitch + gapLastGiven * f + tail
+        func height(_ pitch: CGFloat, size: CGFloat) -> CGFloat {
+            let honPitch = stretchHonorific ? pitch : size
+            let tail = max(maxGiven * pitch + gapGivenHon * size + honLen * honPitch, summaryLen * (isSender ? pitch : size))
+            return lastLen * pitch + gapLastGiven * size + tail
         }
-        let p: CGFloat
-        if !isSender && n >= 3 {
-            p = min(f * (n >= 4 ? 2.0 : 1.6), (available - fixed * f) / (lastLen + maxGiven))
-        } else {
+        func personalGap(_ size: CGFloat) -> (CGFloat, CGFloat) {
+            (lastLen > 0 && maxGiven > 0 ? size * 0.78 : 0, honLen > 0 ? size * 0.08 : 0)
+        }
+        func personalHeight(_ size: CGFloat, _ sur: CGFloat, _ giv: CGFloat) -> CGFloat {
+            let gap = personalGap(size)
+            let tail = max(maxGiven * giv + gap.1 + honLen * giv, summaryLen * giv)
+            return lastLen * sur + gap.0 + tail
+        }
+
+        let surPitch: CGFloat
+        let givPitch: CGFloat
+        let honPitch: CGFloat
+        let gapLG: CGFloat
+        let gapGH: CGFloat
+        let start: CGFloat
+        if personal {
             let short = lastLen <= 1 && maxGiven <= 1
-            let cap = f * (isSender ? (short ? 1.55 : 2.1) : (short ? 1.22 : 1.42))
-            let fit = (available - gaps * f) / max(1, lastLen + maxGiven + (stretchHonorific ? honLen : 0))
-            let stretched = min(cap, fit)
-            p = stretched >= f && height(stretched) <= available ? stretched : (height(f * 1.04) <= available ? f * 1.04 : f)
+            func targets(_ size: CGFloat) -> (CGFloat, CGFloat) {
+                if short { return (size * 1.18, size * 1.38) }
+                let sur = min(11.0, size * 1.30)
+                let giv = min(15.8, max(size * 1.78, sur * 1.34))
+                return (sur, giv)
+            }
+            func squeeze(_ size: CGFloat, _ sur: inout CGFloat, _ giv: inout CGFloat) {
+                let minSur = size * (short ? 1.08 : 1.14)
+                let minGiv = size * (short ? 1.16 : 1.36)
+                while personalHeight(size, sur, giv) > available && sur > minSur + 0.05 {
+                    sur = max(minSur, sur - 0.1)
+                }
+                while personalHeight(size, sur, giv) > available && giv > minGiv + 0.05 {
+                    giv = max(minGiv, giv - 0.1)
+                }
+                while personalHeight(size, sur, giv) > available && (giv > size * 1.08 || sur > size * 1.05) {
+                    if giv > size * 1.08 { giv = max(size * 1.08, giv - 0.1) }
+                    else { sur = max(size * 1.05, sur - 0.1) }
+                }
+            }
+            var (sur, giv) = targets(f)
+            squeeze(f, &sur, &giv)
+            while personalHeight(f, sur, giv) > available && f > 2.6 {
+                f -= 0.1
+                (sur, giv) = targets(f)
+                squeeze(f, &sur, &giv)
+            }
+            if !short {
+                let slack = available - personalHeight(f, sur, giv)
+                if slack > 0.4 {
+                    giv = min(15.8, giv + slack / max(1, maxGiven + honLen + summaryLen))
+                    let rest = available - personalHeight(f, sur, giv)
+                    if rest > 0.4 { sur = min(11.0, sur + rest / max(1, lastLen)) }
+                }
+            }
+            let used = personalHeight(f, sur, giv)
+            let gap = personalGap(f)
+            surPitch = sur
+            givPitch = giv
+            honPitch = giv
+            gapLG = gap.0
+            gapGH = gap.1
+            let targetBottom = bottom - 0.6
+            start = max(top, min(targetBottom - used + f * 0.22, top + max(0, available - used) * 0.16))
+        } else {
+            let p: CGFloat
+            if !isSender && n >= 3 {
+                p = min(f * (n >= 4 ? 2.0 : 1.6), (available - fixed * f) / (lastLen + maxGiven))
+            } else {
+                let short = lastLen <= 1 && maxGiven <= 1
+                let cap = f * (isSender ? (short ? 1.55 : 2.1) : (short ? 1.22 : 1.42))
+                let fit = (available - gaps * f) / max(1, lastLen + maxGiven + (stretchHonorific ? honLen : 0))
+                let stretched = min(cap, fit)
+                p = stretched >= f && height(stretched, size: f) <= available ? stretched : (height(f * 1.04, size: f) <= available ? f * 1.04 : f)
+            }
+            surPitch = p
+            givPitch = p
+            honPitch = stretchHonorific ? p : f
+            gapLG = gapLastGiven * f
+            gapGH = gapGivenHon * f
+            let balance: CGFloat = isSender ? 0.88 : 0.28
+            start = top + max(0, available - height(p, size: f)) * balance
         }
-        let honPitch = stretchHonorific ? p : f
-        let balance: CGFloat = isSender ? 0.88 : 0.28
-        let start = top + max(0, available - height(p)) * balance
-        let givenTop = start + lastLen * p + gapLastGiven * f
-        let honTop = givenTop + maxGiven * p + gapGivenHon * f
+        let colGap = personal ? f + columnGap : f * colRatio
+        let span = (n - 1) * colGap
+        let firstX = max(centerX + span / 2, leftLimit + span + f / 2)
+        let givenTop = start + lastLen * surPitch + gapLG
+        let honTop = givenTop + maxGiven * givPitch + gapGH
         Vertical.drawColumn(ctx, block.lastName, x: firstX * s, top: start * s,
-                            fontSize: f * s, pitch: p * s, fontName: font)
+                            fontSize: f * s, pitch: surPitch * s, fontName: font)
         for (i, name) in block.given.enumerated() {
             let x = (firstX - CGFloat(i) * colGap) * s
             let len = CGFloat(name.count)
-            let firstCenter = givenTop + p / 2
-            let lastCenter = firstCenter + (maxGiven - 1) * p
+            let firstCenter = givenTop + givPitch / 2
+            let lastCenter = firstCenter + (maxGiven - 1) * givPitch
             if len < maxGiven && len > 1 && settings.nameAlign == .justify {
                 let step = (lastCenter - firstCenter) / (len - 1)
                 for (k, ch) in name.enumerated() {
@@ -204,14 +283,14 @@ struct PostcardView: View {
                 Vertical.drawGlyph(ctx, ch, x: x, centerY: (firstCenter + lastCenter) / 2 * s,
                                    fontSize: f * s, fontName: font)
             } else {
-                Vertical.drawColumn(ctx, name, x: x, top: givenTop * s, fontSize: f * s, pitch: p * s, fontName: font)
+                Vertical.drawColumn(ctx, name, x: x, top: givenTop * s, fontSize: f * s, pitch: givPitch * s, fontName: font)
             }
             Vertical.drawColumn(ctx, block.honorific, x: x, top: honTop * s,
                                 fontSize: f * s, pitch: honPitch * s, fontName: font)
         }
         if let summary = block.summary {
-            let honEnd = honLen > 0 ? honTop + honLen * honPitch : givenTop + maxGiven * p
-            let summaryPitch = isSender ? p : max(f, (honEnd - givenTop) / max(1, summaryLen))
+            let honEnd = honLen > 0 ? honTop + honLen * honPitch : givenTop + maxGiven * givPitch
+            let summaryPitch = isSender ? givPitch : max(f, (honEnd - givenTop) / max(1, summaryLen))
             let y = isSender ? givenTop : honEnd - summaryLen * summaryPitch
             Vertical.drawColumn(ctx, summary, x: (firstX - colGap) * s, top: y * s,
                                 fontSize: f * s, pitch: summaryPitch * s, fontName: font)
