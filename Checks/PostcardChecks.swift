@@ -192,14 +192,16 @@ enum PostcardChecks {
             guard let names = inkEdges(0..<split, 800..<1200),
                   let address = inkEdges(split..<390, 680..<1200) else { fatalError("Missing sender name or address") }
             precondition(names.0 >= 55, "Sender names left the postal-code span")
-            precondition(address.0 - names.1 >= 50, "Sender names too close to the sender address")
+            precondition(address.0 - names.1 >= 45, "Sender names too close to the sender address")
         default: break
         }
         switch number {
         case 3, 4:
-            precondition(!hasInk(0..<85, 800..<1200), "Sender too close to left edge")
-            precondition(hasInk(85..<140, 800..<1200), "Missing leftmost name")
-            precondition(hasInk(335..<370, 680..<1200), "Sender address was not shifted")
+            precondition(!hasInk(0..<50, 800..<1200), "Sender too close to left edge")
+            precondition(hasInk(50..<110, 800..<1200), "Missing leftmost name")
+            precondition(hasInk(320..<355, 680..<1200), "Sender address was not shifted")
+            guard let recipient = inkEdges(370..<720, 300..<1180) else { fatalError("Missing recipient name") }
+            precondition(recipient.0 - 349 >= 40, "Recipient names too close to the sender address")
         case 5:
             // Identical first/last characters isolate spacing from differences in glyph shapes.
             func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {

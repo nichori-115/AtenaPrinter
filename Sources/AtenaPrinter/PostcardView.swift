@@ -15,8 +15,8 @@ enum Postcard {
     static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
     static let senderBottom = senderZipTop - 2.5
 
-    // Leave 10 mm on the left and room before the recipient at 39 mm.
-    static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 3 : 0 }
+    // Three or more names use the postal-code span, so the address stays nearer that span.
+    static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 1.5 : 0 }
 }
 
 struct PostcardView: View {
@@ -96,6 +96,7 @@ struct PostcardView: View {
             Vertical.drawTokens(ctx, column, x: (x - CGFloat(i) * step) * s, top: y * s,
                                 fontSize: size * s, pitch: pitch * s, fontName: font)
         }
+        var addressColumns = columns.count
         if !building.isEmpty {
             let earliest = top + size * 2.5
             let units = Vertical.tokenUnits(building)
@@ -104,11 +105,15 @@ struct PostcardView: View {
             let y = max(earliest, min(bottom, top + lengths[0] * pitch) - units * p)
             Vertical.drawTokens(ctx, building, x: (x - CGFloat(columns.count) * step) * s, top: y * s,
                                 fontSize: f * s, pitch: p * s, fontName: font)
+            addressColumns += 1
         }
 
         let block = NameBlock(lastName: recipient.lastName, given: recipient.givenNames,
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
-        drawNames(ctx, s, block, centerX: 50, top: 30, bottom: 118, maxFont: 8.5,
+        let addressLeft = x - CGFloat(addressColumns - 1) * step - size / 2
+        let shiftRight = recipient.honorific != "御中" && !recipient.givenNames.isEmpty && block.count <= 2
+        let centerX: CGFloat = shiftRight ? min(58, addressLeft - 10) : 50
+        drawNames(ctx, s, block, centerX: centerX, top: 30, bottom: 118, maxFont: 8.5,
                   maxWidth: sender.enabled ? 32 : 34, leftLimit: sender.enabled ? 39 : 12,
                   colRatio: block.count == 2 ? 1.25 : 1.30, isSender: false)
     }
@@ -203,8 +208,8 @@ struct PostcardView: View {
         let block = NameBlock(lastName: sender.lastName, given: sender.givenNames.map(\.text).filter { !$0.isEmpty },
                               honorific: "", summary: settings.senderFamilyAbbreviation ? "家族一同" : nil)
         let large = block.count >= 3
-        drawNames(ctx, s, block, centerX: large ? 16.5 : (block.count == 2 ? 14 : 17),
-                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 15 : 16,
+        drawNames(ctx, s, block, centerX: large ? 14.2 : (block.count == 2 ? 14 : 17),
+                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 17.5 : 16,
                   leftLimit: 5.5, colRatio: large ? 1.15 : 1.35, isSender: true)
 
         let shift = Postcard.senderShift(for: block.count)
