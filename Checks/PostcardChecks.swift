@@ -191,8 +191,14 @@ enum PostcardChecks {
         precondition(nameLeft - addressRight >= 75, "Sender address too close to recipient names")
         switch number {
         case 3, 4:
-            precondition(!hasInk(0..<98, 800..<1200), "Sender too close to left edge")
-            precondition(hasInk(100..<150, 800..<1200), "Missing leftmost name")
+            precondition(!hasInk(0..<45, 800..<1200), "Sender name too close to left edge")
+            guard let senderNameLeft = firstInkColumn(0..<230, 800..<1200),
+                  let senderNameRight = lastInkColumn(0..<230, 800..<1200),
+                  let senderAddressLeft = firstInkColumn(230..<370, 680..<1200) else {
+                fatalError("Missing sender name or address")
+            }
+            precondition(senderNameLeft >= 45 && senderNameLeft <= 70, "Sender names miss the zip span")
+            precondition(senderAddressLeft - senderNameRight >= 18, "Sender names too close to sender address")
             precondition(hasInk(278..<312, 680..<1200), "Sender address missing")
             precondition(!hasInk(330..<370, 680..<1200), "Sender address still shifted toward recipient")
         case 5:

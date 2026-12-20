@@ -201,9 +201,9 @@ struct PostcardView: View {
         let block = NameBlock(lastName: sender.lastName, given: sender.givenNames.map(\.text).filter { !$0.isEmpty },
                               honorific: "", summary: settings.senderFamilyAbbreviation ? "家族一同" : nil)
         let large = block.count >= 3
-        drawNames(ctx, s, block, centerX: large ? 16 : (block.count == 2 ? 15 : 17),
-                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 12 : 16,
-                  leftLimit: large ? 10 : 0, colRatio: large ? 1.15 : 1.35, isSender: true)
+        drawNames(ctx, s, block, centerX: large ? 13.5 : (block.count == 2 ? 15 : 17),
+                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: 16,
+                  leftLimit: large ? 5.5 : 0, colRatio: large ? 1.05 : 1.35, isSender: true)
 
         let address = Vertical.tokenizeAddress(sender.address1, digits: settings.addressDigits)
         let building = Vertical.tokenizeAddress(sender.address2, digits: settings.addressDigits)
