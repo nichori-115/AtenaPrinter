@@ -5,7 +5,7 @@ Inspired by [mcre/address-printing-on-jp-postcards](https://github.com/mcre/addr
 
 ![宛先](screenshots/1-recipients.png)
 
-[デモ動画](demo/atena-printer-demo.mp4)
+[デモ動画](https://github.com/user-attachments/assets/38a9673b-fae3-4914-8e9d-81c3db020c32)
 
 ## 宛先画面の使い方
 - 左上の「宛先を追加」（⇧⌘N）で1件ずつ入力できます。「取り込み」からはMacの連絡先とCSVを読み込めます。
