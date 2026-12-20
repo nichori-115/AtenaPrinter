@@ -186,6 +186,25 @@ enum PostcardChecks {
             if let left, let right { return (left, right) }
             return nil
         }
+        if number == 1 {
+            func tallestGlyph(_ columns: Range<Int>, _ rows: Range<Int>) -> Int {
+                var best = 0, run = 0
+                for y in rows {
+                    if hasInk(columns, y..<(y + 1)) {
+                        run += 1
+                        best = max(best, run)
+                    } else {
+                        run = 0
+                    }
+                }
+                guard best > 0 else { fatalError("Missing name ink") }
+                return best
+            }
+            let senderName = tallestGlyph(110..<190, 800..<1200)
+            let recipientName = tallestGlyph(520..<610, 300..<1000)
+            precondition(senderName <= 40, "One sender name is taller than 4.0 mm")
+            precondition(senderName * 2 < recipientName, "One sender name is too close to the recipient name size")
+        }
         switch number {
         case 2, 3, 4, 6:
             let split = number == 3 || number == 4 ? 270 : 240
