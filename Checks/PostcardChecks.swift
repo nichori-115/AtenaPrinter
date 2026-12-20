@@ -173,8 +173,9 @@ enum PostcardChecks {
         }
         if number == 7 {
             precondition(!hasInk(0..<390, 680..<1300), "Disabled sender printed")
-            precondition(hasInk(460..<540, 310..<960) && !hasInk(545..<700, 310..<960), "Organization off center")
-            precondition(!hasInk(460..<540, 975..<1005) && hasInk(460..<540, 1015..<1060), "Incorrect 御中 gap")
+            precondition(hasInk(500..<580, 310..<960) && !hasInk(590..<700, 310..<960), "Organization off center")
+            precondition(!hasInk(400..<490, 310..<960), "Organization still left of the zip center")
+            precondition(!hasInk(500..<580, 975..<1005) && hasInk(500..<580, 1015..<1060), "Incorrect 御中 gap")
             return
         }
         for x in [55, 95, 135, 185, 225, 265, 305] {

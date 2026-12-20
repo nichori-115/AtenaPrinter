@@ -10,6 +10,7 @@ enum Postcard {
     // Japan Post 郵便番号・バーコードマニュアル, Fig. 2: inner edges, 8 mm right margin.
     static let zipBoxesX: [CGFloat] = [44.3, 51.3, 58.3, 65.9, 72.7, 79.5, 86.3]
     static let zipTop: CGFloat = 12, zipW: CGFloat = 5.7, zipH: CGFloat = 8
+    static let recipientNameCenterX = zipBoxesX[1] + zipW / 2
     // Estimated from the 2027 無地（インクジェット紙）illustration, not a JIS specification.
     static let senderZipX: [CGFloat] = [5.5, 9.5, 13.5, 18.5, 22.5, 26.5, 30.5]
     static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
@@ -105,7 +106,7 @@ struct PostcardView: View {
 
         let block = NameBlock(lastName: recipient.lastName, given: recipient.givenNames,
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
-        drawNames(ctx, s, block, centerX: 50, top: 30, bottom: 118, maxFont: 8.5,
+        drawNames(ctx, s, block, centerX: Postcard.recipientNameCenterX, top: 30, bottom: 118, maxFont: 8.5,
                   maxWidth: sender.enabled ? 32 : 34, leftLimit: sender.enabled ? 39 : 12,
                   colRatio: block.count == 2 ? 1.25 : 1.30, isSender: false)
     }
