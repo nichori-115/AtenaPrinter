@@ -136,20 +136,41 @@ struct PostcardView: View {
     }
 
     private struct NameBlock {
-        let lastName: String
-        let given: [String]
+        struct Member {
+            let surname: String?
+            let given: String
+        }
+        let members: [Member]
         let honorific: String
         let summary: String?
-        var count: Int { given.count + (summary == nil ? 0 : 1) }
+        var count: Int { members.count + (summary == nil ? 0 : 1) }
+
+        static func splitRenmei(_ raw: String) -> (surname: String?, given: String) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            let parts = trimmed.split(maxSplits: 1, omittingEmptySubsequences: true) { $0 == " " || $0 == "　" }
+            if parts.count == 2 {
+                return (String(parts[0]), String(parts[1]).trimmingCharacters(in: .whitespaces))
+            }
+            return (nil, trimmed)
+        }
 
         init(lastName: String, given: [String], honorific: String, summary: String?) {
-            self.lastName = lastName
             self.honorific = honorific
-            if given.count >= 4, let summary {
-                self.given = [given[0]]
+            let trimmedLast = lastName.trimmingCharacters(in: .whitespaces)
+            let rawGiven = given.isEmpty ? [""] : given
+            if rawGiven.count >= 4, let summary {
+                self.members = [Member(surname: trimmedLast.isEmpty ? nil : trimmedLast, given: rawGiven[0])]
                 self.summary = summary
             } else {
-                self.given = given.isEmpty ? [""] : given
+                self.members = rawGiven.enumerated().map { index, entry in
+                    if index == 0 {
+                        return Member(surname: trimmedLast.isEmpty ? nil : trimmedLast,
+                                      given: entry.trimmingCharacters(in: .whitespaces))
+                    } else {
+                        let (altSurname, name) = Self.splitRenmei(entry)
+                        return Member(surname: altSurname, given: name)
+                    }
+                }
                 self.summary = nil
             }
         }
@@ -160,8 +181,8 @@ struct PostcardView: View {
                            maxWidth: CGFloat, leftLimit: CGFloat, colRatio: CGFloat, isSender: Bool) {
         let font = settings.fontName
         let n = CGFloat(block.count)
-        let lastLen = CGFloat(block.lastName.count)
-        let maxGiven = CGFloat(block.given.map(\.count).max() ?? 0)
+        let lastLen = CGFloat(block.members.map { $0.surname?.count ?? 0 }.max() ?? 0)
+        let maxGiven = CGFloat(block.members.map(\.given.count).max() ?? 0)
         let honLen = CGFloat(block.honorific.count)
         let summaryLen = CGFloat(block.summary?.count ?? 0)
         let gapLastGiven: CGFloat = lastLen > 0 && maxGiven > 0 ? 0.9 : 0
@@ -292,10 +313,26 @@ struct PostcardView: View {
         let firstX = max(centerX + span / 2, leftLimit + span + f / 2)
         let givenTop = start + lastLen * surPitch + gapLG
         let honTop = givenTop + slotCount * givPitch + gapGH
-        Vertical.drawColumn(ctx, block.lastName, x: firstX * s, top: start * s,
-                            fontSize: f * s, pitch: surPitch * s, fontName: font)
-        for (i, name) in block.given.enumerated() {
+        for (i, member) in block.members.enumerated() {
             let x = (firstX - CGFloat(i) * colGap) * s
+            if let surname = member.surname, !surname.isEmpty {
+                let sLen = CGFloat(surname.count)
+                let surFirstCenter = start + surPitch / 2
+                let surLastCenter = surFirstCenter + (lastLen - 1) * surPitch
+                if sLen < lastLen && sLen > 1 && settings.nameAlign == .justify {
+                    let step = (surLastCenter - surFirstCenter) / (sLen - 1)
+                    for (k, ch) in surname.enumerated() {
+                        Vertical.drawGlyph(ctx, ch, x: x, centerY: (surFirstCenter + CGFloat(k) * step) * s,
+                                           fontSize: f * s, fontName: font)
+                    }
+                } else if sLen == 1 && lastLen > 1 && settings.singleCharPosition == .center, let ch = surname.first {
+                    Vertical.drawGlyph(ctx, ch, x: x, centerY: (surFirstCenter + surLastCenter) / 2 * s,
+                                       fontSize: f * s, fontName: font)
+                } else {
+                    Vertical.drawColumn(ctx, surname, x: x, top: start * s, fontSize: f * s, pitch: surPitch * s, fontName: font)
+                }
+            }
+            let name = member.given
             let len = CGFloat(name.count)
             let firstCenter = givenTop + givPitch / 2
             let lastCenter = firstCenter + (slotCount - 1) * givPitch

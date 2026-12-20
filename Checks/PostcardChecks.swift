@@ -143,7 +143,73 @@ enum PostcardChecks {
             try output.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
         }
         try checkNameBalance()
+        try checkPrintViewMargins()
         print("\(rendered.pageCount) postcard pages: postal codes, margins, names and addresses passed")
+    }
+
+    @MainActor static func checkPrintViewMargins() throws {
+        let mmToPt = Postcard.mmToPt
+        let sizePt = Postcard.sizePt
+        let data = NSMutableData()
+        var box = CGRect(origin: .zero, size: sizePt)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fill(CGRect(x: 44.3 * mmToPt, y: (148.0 - 12.0 - 8.0) * mmToPt, width: 5.7 * mmToPt, height: 8.0 * mmToPt))
+        ctx.endPDFPage()
+        ctx.closePDF()
+        guard let doc = PDFDocument(data: data as Data) else { fatalError("Failed to create PDF") }
+
+        var margins = PMPaperMargins(top: 4.0 * mmToPt, left: 3.0 * mmToPt, bottom: 5.0 * mmToPt, right: 3.0 * mmToPt)
+        var paper: PMPaper?
+        precondition(PMPaperCreateCustom(nil, "jpn_hagaki_check" as CFString, "Hagaki Check" as CFString,
+                                         sizePt.width, sizePt.height, &margins, &paper) == noErr)
+        var pf: PMPageFormat?
+        precondition(PMCreatePageFormatWithPMPaper(&pf, paper!) == noErr)
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        precondition(PMCopyPageFormat(pf!, OpaquePointer(info.pmPageFormat())) == noErr)
+        info.updateFromPMPageFormat()
+
+        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("postcard-print-check-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: outURL) }
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = outURL
+
+        let op = NSPrintOperation(view: PostcardPrintView(doc: doc, cardSize: sizePt), printInfo: info)
+        op.showsPrintPanel = false
+        op.showsProgressPanel = false
+        op.run()
+
+        guard let outDoc = PDFDocument(url: outURL), let page = outDoc.page(at: 0) else {
+            fatalError("Failed to read printed PDF")
+        }
+        let img = page.thumbnail(of: CGSize(width: 1000, height: 1480), for: .mediaBox)
+        let rep = NSBitmapImageRep(cgImage: img.cgImage(forProposedRect: nil, context: nil, hints: nil)!)
+        var minX = rep.pixelsWide, minY = rep.pixelsHigh
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                if let c = rep.colorAt(x: x, y: y), c.redComponent < 0.5 {
+                    if x < minX { minX = x }
+                    if y < minY { minY = y }
+                }
+            }
+        }
+        let leftMM = Double(minX) / 10.0
+        let topMM = Double(minY) / 10.0
+        precondition(abs(leftMM - 44.3) <= 0.3 && abs(topMM - 12.0) <= 0.3,
+                     "PostcardPrintView shifted by hardware margins: (\(leftMM), \(topMM))mm")
+
+        let cleanInfo = Printer.makeHagakiPrintInfo()
+        var duplex: PMDuplexMode = 0
+        precondition(PMGetDuplex(OpaquePointer(cleanInfo.pmPrintSettings()), &duplex) == noErr
+                     && duplex == PMDuplexMode(kPMDuplexNone),
+                     "makeHagakiPrintInfo should force single-sided printing")
+        var scale: Double = 0
+        precondition(PMGetScale(OpaquePointer(cleanInfo.pmPageFormat()), &scale) == noErr
+                     && abs(scale - 100.0) < 0.01,
+                     "makeHagakiPrintInfo should force 100% scale")
+
+        print("PostcardPrintView margins: physical (\(leftMM), \(topMM))mm matches (44.3, 12.0)mm; simplex/100% OK")
     }
 
     @MainActor static func checkNameBalance() throws {
