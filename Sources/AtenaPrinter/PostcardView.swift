@@ -82,8 +82,10 @@ struct PostcardView: View {
 
         let address = Vertical.tokenizeAddress(recipient.address1, digits: settings.addressDigits)
         let building = Vertical.tokenizeAddress(recipient.address2, digits: settings.addressDigits)
-        let columns = Vertical.splitAddress(address, maxPerColumn: 18)
         let top: CGFloat = 26, bottom: CGFloat = 128, x: CGFloat = 89.2
+        let planned = Vertical.addressColumns(address, building: building, maxPerColumn: 18,
+                                              singleColumnLimit: (bottom - top) / 3)
+        let columns = planned.columns
         let lengths = columns.map(Vertical.tokenUnits)
         let second = lengths.count > 1 ? lengths[1] : 0
         let longest = max(lengths[0], second + 1.5)
@@ -97,7 +99,7 @@ struct PostcardView: View {
                                 fontSize: size * s, pitch: pitch * s, fontName: font)
         }
         var addressColumns = columns.count
-        if !building.isEmpty {
+        if planned.separateBuilding {
             let earliest = top + size * 2.5
             let units = Vertical.tokenUnits(building)
             let f = max(2.8, min(size, 4.6, (bottom - earliest) / units))
