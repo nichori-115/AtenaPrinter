@@ -50,4 +50,17 @@ final class RecipientTests: XCTestCase {
         RecipientBatchAction.clearMourning.apply(to: ids, in: &rows)
         XCTAssertEqual(rows.map(\.isSending), [true, false, true])
     }
+
+    func testBlankDetectionAndDuplication() {
+        let blank = Recipient()
+        XCTAssertTrue(blank.isBlank)
+        let filled = Recipient.sample
+        XCTAssertFalse(filled.isBlank)
+
+        let copy = filled.duplicated()
+        XCTAssertNotEqual(copy.id, filled.id)
+        XCTAssertEqual(copy.displayName, filled.displayName)
+        XCTAssertEqual(copy.address1, filled.address1)
+        XCTAssertNotEqual(copy.renmei.first?.id, filled.renmei.first?.id)
+    }
 }

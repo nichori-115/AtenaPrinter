@@ -6,6 +6,7 @@ struct RecipientsStep: View {
     @EnvironmentObject var store: Store
     @ObservedObject var ui: UIState
     @FocusState private var field: RecipientEditor.Field?
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let editing = field != nil && ui.selection.count == 1 ? ui.selection.first : nil
@@ -39,14 +40,16 @@ struct RecipientsStep: View {
                 if selected.count == 1 {
                     RecipientEditor(recipient: store.binding(recipient.id, \.self), field: $field, senders: store.senders,
                                     defaultSender: store.defaultSender) {
-                        store.recipients.removeAll { $0.id == recipient.id }
+                        requestDelete([recipient.id], rows: rows)
                     }
                     .onSubmit { field = nil }
                     .id(recipient.id)
                     .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
                 } else {
-                    BatchEditor(selection: selected)
-                        .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
+                    BatchEditor(selection: selected) {
+                        requestDelete(Set(selected.map(\.id)), rows: rows)
+                    }
+                    .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
                 }
             }
         }
@@ -57,6 +60,24 @@ struct RecipientsStep: View {
             } else if remaining != ui.selection {
                 ui.selection = remaining
             }
+        }
+        .alert(deleteAlertTitle, isPresented: Binding(
+            get: { !ui.pendingDeleteIDs.isEmpty },
+            set: { if !$0 { ui.pendingDeleteIDs = [] } }
+        )) {
+            Button("キャンセル", role: .cancel) { ui.pendingDeleteIDs = [] }
+            Button("削除", role: .destructive) {
+                let target = ui.pendingDeleteIDs
+                ui.pendingDeleteIDs = []
+                performDelete(target, rows: rows)
+            }
+        } message: {
+            Text("この操作は取り消せません。")
+        }
+        .background {
+            Button("") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .hidden()
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -85,6 +106,9 @@ struct RecipientsStep: View {
                     Button("CSVファイルから取り込む…") { importCSV() }
                     Divider()
                     Button("CSVに書き出す (バックアップ)…") { exportCSV() }
+                    Divider()
+                    Button("住所録の保存場所…") { ui.showStorage = true }
+                    Button("保存場所をFinderで表示") { store.revealInFinder() }
                 } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
                 .fixedSize()
             }
@@ -92,7 +116,9 @@ struct RecipientsStep: View {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                    TextField("名前・住所・郵便番号", text: $ui.search).textFieldStyle(.plain)
+                    TextField("名前・住所・郵便番号", text: $ui.search)
+                        .textFieldStyle(.plain)
+                        .focused($searchFocused)
                     if !ui.search.isEmpty {
                         Button { ui.search = "" } label: {
                             Label("検索をクリア", systemImage: "xmark.circle.fill").labelStyle(.iconOnly)
@@ -132,8 +158,22 @@ struct RecipientsStep: View {
             ScrollViewReader { proxy in
                 List(rows, selection: $ui.selection) { recipient in
                     RecipientRow(recipient: recipient, sending: store.binding(recipient.id, \.isSending))
+                        .contextMenu { rowContextMenu(for: recipient, rows: rows) }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                requestDelete([recipient.id], rows: rows)
+                            } label: {
+                                Label("削除", systemImage: "trash")
+                            }
+                        }
                 }
                 .listStyle(.sidebar).scrollContentBackground(.hidden)
+                .onDeleteCommand {
+                    let selectedIDs = ui.selection.intersection(rows.map(\.id))
+                    if !selectedIDs.isEmpty {
+                        requestDelete(selectedIDs, rows: rows)
+                    }
+                }
                 .onChange(of: ui.selection, initial: true) {
                     if ui.selection.count == 1, let id = ui.selection.first {
                         proxy.scrollTo(id)
@@ -142,13 +182,173 @@ struct RecipientsStep: View {
                     }
                 }
             }
+            Divider()
+            HStack(spacing: 6) {
+                Button { ui.showStorage = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: store.isCustomLocation ? "externaldrive" : "folder")
+                            .foregroundStyle(.secondary)
+                        Text("保存先: \(store.locationShortLabel)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "gearshape")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(store.displayPath)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
+    }
+
+    @ViewBuilder
+    private func rowContextMenu(for recipient: Recipient, rows: [Recipient]) -> some View {
+        let targetIDs: Set<Recipient.ID> = ui.selection.contains(recipient.id) ? ui.selection.intersection(rows.map(\.id)) : [recipient.id]
+        if targetIDs.count > 1 {
+            Button("\(targetIDs.count)件を今年は送る") {
+                RecipientBatchAction.send.apply(to: targetIDs, in: &store.recipients)
+            }
+            Button("\(targetIDs.count)件を今年は送らない") {
+                RecipientBatchAction.skip.apply(to: targetIDs, in: &store.recipients)
+            }
+            Divider()
+            Button("\(targetIDs.count)件を喪中にする") {
+                RecipientBatchAction.markMourning.apply(to: targetIDs, in: &store.recipients)
+            }
+            Button("\(targetIDs.count)件の喪中を解除") {
+                RecipientBatchAction.clearMourning.apply(to: targetIDs, in: &store.recipients)
+            }
+            if store.senders.count > 1 {
+                Divider()
+                Menu("\(targetIDs.count)件の差出人を変更") {
+                    Button("いつもの (\(store.defaultSender.label))") {
+                        applySender(nil, to: targetIDs)
+                    }
+                    ForEach(store.senders) { sender in
+                        Button(sender.label.isEmpty ? "(名前なし)" : sender.label) {
+                            applySender(sender.id, to: targetIDs)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("\(targetIDs.count)件を削除…", role: .destructive) {
+                requestDelete(targetIDs, rows: rows)
+            }
+        } else {
+            if !recipient.isMourning {
+                Button(recipient.isSending ? "今年は送らない" : "今年は送る") {
+                    let action: RecipientBatchAction = recipient.isSending ? .skip : .send
+                    action.apply(to: [recipient.id], in: &store.recipients)
+                }
+            }
+            Button(recipient.isMourning ? "喪中を解除" : "喪中にする") {
+                let action: RecipientBatchAction = recipient.isMourning ? .clearMourning : .markMourning
+                action.apply(to: [recipient.id], in: &store.recipients)
+            }
+            if store.senders.count > 1 {
+                Divider()
+                Menu("差出人を変更") {
+                    Button {
+                        applySender(nil, to: [recipient.id])
+                    } label: {
+                        if recipient.senderID == nil {
+                            Label("いつもの (\(store.defaultSender.label))", systemImage: "checkmark")
+                        } else {
+                            Text("いつもの (\(store.defaultSender.label))")
+                        }
+                    }
+                    ForEach(store.senders) { sender in
+                        let title = sender.label.isEmpty ? "(名前なし)" : sender.label
+                        Button {
+                            applySender(sender.id, to: [recipient.id])
+                        } label: {
+                            if recipient.senderID == sender.id {
+                                Label(title, systemImage: "checkmark")
+                            } else {
+                                Text(title)
+                            }
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("複製") {
+                duplicate(recipient)
+            }
+            Divider()
+            Button("削除…", role: .destructive) {
+                requestDelete([recipient.id], rows: rows)
+            }
+        }
+    }
+
+    private var deleteAlertTitle: String {
+        if ui.pendingDeleteIDs.count == 1,
+           let id = ui.pendingDeleteIDs.first,
+           let recipient = store.recipients.first(where: { $0.id == id }) {
+            let name = recipient.displayName.trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? "この宛先を削除しますか？" : "「\(name)」を削除しますか？"
+        }
+        return "選択中の \(ui.pendingDeleteIDs.count)件 の宛先を削除しますか？"
+    }
+
+    private func requestDelete(_ ids: Set<Recipient.ID>, rows: [Recipient]) {
+        guard !ids.isEmpty else { return }
+        if ids.count == 1, let id = ids.first,
+           let target = store.recipients.first(where: { $0.id == id }), target.isBlank {
+            performDelete(ids, rows: rows)
+        } else {
+            ui.pendingDeleteIDs = ids
+        }
+    }
+
+    private func performDelete(_ ids: Set<Recipient.ID>, rows: [Recipient]) {
+        let nextSelection = nextSelectionAfterDeleting(ids, in: rows)
+        field = nil
+        store.recipients.removeAll { ids.contains($0.id) }
+        if let nextSelection {
+            ui.selection = [nextSelection]
+        } else {
+            ui.selection.subtract(ids)
+        }
+    }
+
+    private func nextSelectionAfterDeleting(_ ids: Set<Recipient.ID>, in rows: [Recipient]) -> Recipient.ID? {
+        guard let firstIndex = rows.firstIndex(where: { ids.contains($0.id) }) else { return nil }
+        let remaining = rows.filter { !ids.contains($0.id) }
+        guard !remaining.isEmpty else { return nil }
+        return remaining[min(firstIndex, remaining.count - 1)].id
+    }
+
+    private func applySender(_ senderID: UUID?, to ids: Set<Recipient.ID>) {
+        for i in store.recipients.indices where ids.contains(store.recipients[i].id) {
+            store.recipients[i].senderID = senderID
+        }
+    }
+
+    private func duplicate(_ recipient: Recipient) {
+        let copy = recipient.duplicated()
+        if let idx = store.recipients.firstIndex(where: { $0.id == recipient.id }) {
+            store.recipients.insert(copy, at: idx + 1)
+        } else {
+            store.recipients.append(copy)
+        }
+        ui.reveal(copy.id)
+        DispatchQueue.main.async { field = .firstName }
     }
 
     private func add() {
         let r = Recipient()
         store.recipients.append(r)
         ui.reveal(r.id)
+        DispatchQueue.main.async { field = .lastName }
     }
     private func importCSV() {
         let panel = NSOpenPanel()
@@ -246,13 +446,15 @@ private struct RecipientRow: View {
 private struct BatchEditor: View {
     @EnvironmentObject var store: Store
     let selection: [Recipient]
+    var onDelete: () -> Void
 
     var body: some View {
+        let selectedIDs = Set(selection.map(\.id))
         Form {
             Section {
                 ForEach(RecipientBatchAction.allCases, id: \.self) { action in
                     Button(action.rawValue) {
-                        action.apply(to: Set(selection.map(\.id)), in: &store.recipients)
+                        action.apply(to: selectedIDs, in: &store.recipients)
                     }
                     .disabled(!canApply(action))
                 }
@@ -261,13 +463,38 @@ private struct BatchEditor: View {
             } footer: {
                 Text("喪中の宛先は「送る」「送らない」の変更対象外です。喪中を解除すると、元の設定に戻ります。")
             }
+            if store.senders.count > 1 {
+                Section("差出人を一括変更") {
+                    Button("いつもの (\(store.defaultSender.label))") {
+                        applySender(nil, to: selectedIDs)
+                    }
+                    .disabled(selection.allSatisfy { $0.senderID == nil })
+                    ForEach(store.senders) { sender in
+                        Button(sender.label.isEmpty ? "(名前なし)" : sender.label) {
+                            applySender(sender.id, to: selectedIDs)
+                        }
+                        .disabled(selection.allSatisfy { $0.senderID == sender.id })
+                    }
+                }
+            }
             Section("選択中の宛先") {
                 ForEach(selection) { recipient in
-                    LabeledContent(recipient.displayName, value: recipient.isMourning ? "喪中" : (recipient.isSending ? "送る" : "送らない"))
+                    LabeledContent(recipient.displayName.trimmingCharacters(in: .whitespaces).isEmpty ? "名前未入力" : recipient.displayName,
+                                   value: recipient.isMourning ? "喪中" : (recipient.isSending ? "送る" : "送らない"))
                 }
+            }
+            Section {
+                Button("選択中の \(selection.count)件 を削除…", role: .destructive, action: onDelete)
+                    .buttonStyle(.borderless)
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func applySender(_ senderID: UUID?, to ids: Set<Recipient.ID>) {
+        for i in store.recipients.indices where ids.contains(store.recipients[i].id) {
+            store.recipients[i].senderID = senderID
+        }
     }
 
     private func canApply(_ action: RecipientBatchAction) -> Bool {

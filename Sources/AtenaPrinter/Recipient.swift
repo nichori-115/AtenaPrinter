@@ -69,6 +69,20 @@ struct Recipient: Identifiable, Codable, Hashable {
         let extra = renmei.map(\.text).filter { !$0.isEmpty }
         return "\(lastName) \(firstName)" + (extra.isEmpty ? "" : "・" + extra.joined(separator: "・"))
     }
+    var isBlank: Bool {
+        lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && address1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && address2.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && postalCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && renmei.allSatisfy { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+    func duplicated() -> Recipient {
+        var copy = self
+        copy.id = UUID()
+        copy.renmei = renmei.map { GivenName($0.text) }
+        return copy
+    }
 }
 
 enum RecipientFilter: String, CaseIterable {
