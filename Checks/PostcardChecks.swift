@@ -175,11 +175,52 @@ enum PostcardChecks {
             precondition(hasInk(x+3..<x+37, 1228..<1287), "Missing sender digit")
         }
         precondition(!hasInk(0..<390, 1205..<1225), "Sender crosses into postal boxes")
+        func inkEdges(_ columns: Range<Int>, _ rows: Range<Int>) -> (Int, Int)? {
+            var left: Int?, right: Int?
+            for x in columns {
+                if hasInk(x..<(x + 1), rows) {
+                    if left == nil { left = x }
+                    right = x
+                }
+            }
+            if let left, let right { return (left, right) }
+            return nil
+        }
+        if number == 1 {
+            func tallestGlyph(_ columns: Range<Int>, _ rows: Range<Int>) -> Int {
+                var best = 0, run = 0
+                for y in rows {
+                    if hasInk(columns, y..<(y + 1)) {
+                        run += 1
+                        best = max(best, run)
+                    } else {
+                        run = 0
+                    }
+                }
+                guard best > 0 else { fatalError("Missing name ink") }
+                return best
+            }
+            let senderName = tallestGlyph(110..<190, 800..<1200)
+            let recipientName = tallestGlyph(520..<610, 300..<1000)
+            precondition(senderName <= 40, "One sender name is taller than 4.0 mm")
+            precondition(senderName * 2 < recipientName, "One sender name is too close to the recipient name size")
+        }
+        switch number {
+        case 2, 3, 4, 6:
+            let split = number == 3 || number == 4 ? 270 : 240
+            guard let names = inkEdges(0..<split, 800..<1200),
+                  let address = inkEdges(split..<390, 680..<1200) else { fatalError("Missing sender name or address") }
+            precondition(names.0 >= 55, "Sender names left the postal-code span")
+            precondition(address.0 - names.1 >= 45, "Sender names too close to the sender address")
+        default: break
+        }
         switch number {
         case 3, 4:
-            precondition(!hasInk(0..<98, 800..<1200), "Sender too close to left edge")
-            precondition(hasInk(100..<150, 800..<1200), "Missing leftmost name")
-            precondition(hasInk(335..<370, 680..<1200), "Sender address was not shifted")
+            precondition(!hasInk(0..<50, 800..<1200), "Sender too close to left edge")
+            precondition(hasInk(50..<110, 800..<1200), "Missing leftmost name")
+            precondition(hasInk(320..<355, 680..<1200), "Sender address was not shifted")
+            guard let recipient = inkEdges(370..<720, 300..<1180) else { fatalError("Missing recipient name") }
+            precondition(recipient.0 - 349 >= 70, "Recipient names too close to the sender address")
         case 5:
             // Identical first/last characters isolate spacing from differences in glyph shapes.
             func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {
@@ -193,7 +234,7 @@ enum PostcardChecks {
         case 6:
             // ご家族様 ends on the same baseline as the head of household's 様, not at the given-name top.
             func inkRows(_ columns: Range<Int>) -> [Int] { (300..<1300).filter { hasInk(columns, $0..<($0 + 1)) } }
-            let summary = inkRows(390..<500), head = inkRows(510..<620)
+            let summary = inkRows(480..<575), head = inkRows(580..<680)
             precondition(!summary.isEmpty && !head.isEmpty && abs(summary.last! - head.last!) <= 10
                          && summary.first! > head.first!, "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")

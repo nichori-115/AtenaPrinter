@@ -27,7 +27,7 @@ Works with the Command Line Tools alone; Xcode isn't required.
 ./build.sh
 open build/AtenaPrinter.app
 ```
-In the print dialog, choose paper size 「はがき」 and scale 100%.
+In the print dialog, choose paper size 「はがき」 and scale 100%. Layout rules are in [Checks/LayoutRules.md](Checks/LayoutRules.md).
 
 ## CSV
 `郵便番号,住所1,住所2,姓,名,連名1,連名2,…,敬称,送る,喪中,差出人` (UTF-8 or Shift_JIS). See `sample.csv`.
