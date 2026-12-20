@@ -116,6 +116,25 @@ enum Vertical {
         return [Array(tokens[..<split]), Array(second)]
     }
 
+    /// Recipient address stays within two columns. A building name is the second column
+    /// unless the street address itself cannot fit in one column.
+    static func addressColumns(_ address: [Token], building: [Token], maxPerColumn: Int,
+                               singleColumnLimit: CGFloat) -> (columns: [[Token]], separateBuilding: Bool) {
+        if building.isEmpty {
+            return (splitAddress(address, maxPerColumn: maxPerColumn), false)
+        }
+        if tokenUnits(address) <= singleColumnLimit {
+            return ([address], true)
+        }
+        var columns = splitAddress(address, maxPerColumn: maxPerColumn)
+        if columns.count == 1 {
+            return ([address], true)
+        }
+        columns[columns.count - 1].append(.space(0.6))
+        columns[columns.count - 1].append(contentsOf: building)
+        return (columns, false)
+    }
+
     static func resolveFont(_ name: String, size: CGFloat) -> CTFont {
         let installed = PrintSettings.installedFontNames()
         let mappedName = PrintSettings.preferredFontName(name, installed: installed)

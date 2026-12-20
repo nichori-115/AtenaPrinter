@@ -61,6 +61,13 @@ enum PostcardChecks {
         precondition(Vertical.splitAddress(tokens, maxPerColumn: 18) == [
             Vertical.tokenizeAddress("神奈川県横浜市港北区新横浜駅前通町"), Vertical.tokenizeAddress("1-12-34")
         ])
+        let building = Vertical.tokenizeAddress("コーポ桜101号室")
+        let fitted = Vertical.addressColumns(tokens, building: building, maxPerColumn: 18, singleColumnLimit: 34)
+        precondition(fitted.separateBuilding && fitted.columns == [tokens])
+        let overflow = Vertical.tokenizeAddress(String(repeating: "東", count: 40))
+        let packed = Vertical.addressColumns(overflow, building: building, maxPerColumn: 18, singleColumnLimit: 34)
+        precondition(!packed.separateBuilding && packed.columns.count == 2)
+        precondition(packed.columns[1].suffix(building.count) == building[...])
     }
 
     @MainActor static func main() throws {
@@ -239,8 +246,9 @@ enum PostcardChecks {
                          && summary.first! > head.first!, "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
         case 8:
-            precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
-            precondition(hasInk(800..<824, 455..<495) && hasInk(827..<850, 455..<495), "Missing horizontal pair")
+            precondition(hasInk(865..<920, 270..<1150) && hasInk(800..<855, 780..<1150), "Missing address or building")
+            precondition(!hasInk(700..<795, 260..<1210), "Address used a third column")
+            precondition(hasInk(868..<890, 850..<890) && hasInk(894..<912, 850..<890), "Missing horizontal pair")
             precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
         case 9:
             // Hills spans the column vertically, followed by a separate upright A.
