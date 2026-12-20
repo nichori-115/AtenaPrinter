@@ -61,6 +61,13 @@ enum PostcardChecks {
         precondition(Vertical.splitAddress(tokens, maxPerColumn: 18) == [
             Vertical.tokenizeAddress("神奈川県横浜市港北区新横浜駅前通町"), Vertical.tokenizeAddress("1-12-34")
         ])
+        let building = Vertical.tokenizeAddress("コーポ桜101号室")
+        let fitted = Vertical.addressColumns(tokens, building: building, maxPerColumn: 18, singleColumnLimit: 34)
+        precondition(fitted.separateBuilding && fitted.columns == [tokens])
+        let overflow = Vertical.tokenizeAddress(String(repeating: "東", count: 40))
+        let packed = Vertical.addressColumns(overflow, building: building, maxPerColumn: 18, singleColumnLimit: 34)
+        precondition(!packed.separateBuilding && packed.columns.count == 2)
+        precondition(packed.columns[1].suffix(building.count) == building[...])
     }
 
     @MainActor static func main() throws {
@@ -135,7 +142,161 @@ enum PostcardChecks {
         if CommandLine.arguments.count == 2 {
             try output.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
         }
+        try checkNameBalance()
+        try checkPrintViewMargins()
         print("\(rendered.pageCount) postcard pages: postal codes, margins, names and addresses passed")
+    }
+
+    @MainActor static func checkPrintViewMargins() throws {
+        let mmToPt = Postcard.mmToPt
+        let sizePt = Postcard.sizePt
+        let data = NSMutableData()
+        var box = CGRect(origin: .zero, size: sizePt)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fill(CGRect(x: 44.3 * mmToPt, y: (148.0 - 12.0 - 8.0) * mmToPt, width: 5.7 * mmToPt, height: 8.0 * mmToPt))
+        ctx.endPDFPage()
+        ctx.closePDF()
+        guard let doc = PDFDocument(data: data as Data) else { fatalError("Failed to create PDF") }
+
+        var margins = PMPaperMargins(top: 4.0 * mmToPt, left: 3.0 * mmToPt, bottom: 5.0 * mmToPt, right: 3.0 * mmToPt)
+        var paper: PMPaper?
+        precondition(PMPaperCreateCustom(nil, "jpn_hagaki_check" as CFString, "Hagaki Check" as CFString,
+                                         sizePt.width, sizePt.height, &margins, &paper) == noErr)
+        var pf: PMPageFormat?
+        precondition(PMCreatePageFormatWithPMPaper(&pf, paper!) == noErr)
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        precondition(PMCopyPageFormat(pf!, OpaquePointer(info.pmPageFormat())) == noErr)
+        info.updateFromPMPageFormat()
+
+        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("postcard-print-check-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: outURL) }
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = outURL
+
+        let op = NSPrintOperation(view: PostcardPrintView(doc: doc, cardSize: sizePt), printInfo: info)
+        op.showsPrintPanel = false
+        op.showsProgressPanel = false
+        op.run()
+
+        guard let outDoc = PDFDocument(url: outURL), let page = outDoc.page(at: 0) else {
+            fatalError("Failed to read printed PDF")
+        }
+        let img = page.thumbnail(of: CGSize(width: 1000, height: 1480), for: .mediaBox)
+        let rep = NSBitmapImageRep(cgImage: img.cgImage(forProposedRect: nil, context: nil, hints: nil)!)
+        var minX = rep.pixelsWide, minY = rep.pixelsHigh
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                if let c = rep.colorAt(x: x, y: y), c.redComponent < 0.5 {
+                    if x < minX { minX = x }
+                    if y < minY { minY = y }
+                }
+            }
+        }
+        let leftMM = Double(minX) / 10.0
+        let topMM = Double(minY) / 10.0
+        precondition(abs(leftMM - 44.3) <= 0.3 && abs(topMM - 12.0) <= 0.3,
+                     "PostcardPrintView shifted by hardware margins: (\(leftMM), \(topMM))mm")
+
+        let cleanInfo = Printer.makeHagakiPrintInfo()
+        var duplex: PMDuplexMode = 0
+        precondition(PMGetDuplex(OpaquePointer(cleanInfo.pmPrintSettings()), &duplex) == noErr
+                     && duplex == PMDuplexMode(kPMDuplexNone),
+                     "makeHagakiPrintInfo should force single-sided printing")
+        var scale: Double = 0
+        precondition(PMGetScale(OpaquePointer(cleanInfo.pmPageFormat()), &scale) == noErr
+                     && abs(scale - 100.0) < 0.01,
+                     "makeHagakiPrintInfo should force 100% scale")
+
+        print("PostcardPrintView margins: physical (\(leftMM), \(topMM))mm matches (44.3, 12.0)mm; simplex/100% OK")
+    }
+
+    @MainActor static func checkNameBalance() throws {
+        var sender = Sender()
+        sender.enabled = false
+        func ink(_ last: String, _ first: String) -> (surname: Int, honorific: Int) {
+            nameInk(page(last: last, first: first, sender: sender))
+        }
+        let minamiTaro = ink("南", "太郎")
+        let minamiKaoru = ink("南", "薫")
+        let yamadaTaro = ink("山田", "太郎")
+        let yamadaKaoru = ink("山田", "薫")
+        let igarashi = ink("五十嵐", "友哉")
+        precondition(abs(minamiTaro.surname - minamiKaoru.surname) <= 15, "南太郎 and 南薫 surname starts differ by more than 1.5 mm")
+        precondition(abs(minamiTaro.honorific - minamiKaoru.honorific) <= 15, "南太郎 and 南薫 様 bottoms differ by more than 1.5 mm")
+        precondition(abs(yamadaTaro.surname - yamadaKaoru.surname) <= 15, "山田太郎 and 山田薫 surname starts differ by more than 1.5 mm")
+        precondition(abs(yamadaTaro.honorific - yamadaKaoru.honorific) <= 15, "山田太郎 and 山田薫 様 bottoms differ by more than 1.5 mm")
+        precondition(minamiKaoru.surname < 450, "南薫 surname still starts in the old compact bottom cluster")
+        precondition(minamiKaoru.honorific < 1160, "南薫 様 extends past the 116 mm layout bottom")
+        precondition(abs(minamiKaoru.honorific - minamiTaro.honorific) <= 15, "南薫 様 bottom does not match 南太郎")
+        precondition(abs(yamadaTaro.surname - igarashi.surname) <= 15, "山田太郎 and 五十嵐友哉 surname starts differ by more than 1.5 mm")
+        let taroBands = nameBands(page(last: "南", first: "太郎", sender: sender))
+        let kaoruBands = nameBands(page(last: "南", first: "薫", sender: sender))
+        precondition(taroBands.count == 4, "南太郎 should show 南, 太, 郎, and 様")
+        precondition(kaoruBands.count == 3, "南薫 should show 南, 薫, and 様")
+        let taroMid = (taroBands[1].top + taroBands[2].bottom) / 2
+        let kaoruMid = (kaoruBands[1].top + kaoruBands[1].bottom) / 2
+        precondition(abs(taroMid - kaoruMid) <= 15, "南薫 is not centered in the 太郎 band")
+        print("recipient name balance: surname starts and 様 bottoms agree")
+    }
+
+    @MainActor static func page(last: String, first: String, sender: Sender) -> CGPDFPage {
+        var card = Recipient.sample
+        card.lastName = last
+        card.firstName = first
+        card.renmei = []
+        card.postalCode = "1234567"
+        card.address1 = "東京都千代田区千代田1-1"
+        card.address2 = ""
+        let data = Printer.makePDF([card], senderFor: { _ in sender }, settings: PrintSettings())
+        guard let page = PDFDocument(data: data)?.page(at: 0)?.pageRef else { fatalError("Missing name page") }
+        return page
+    }
+
+    static func nameInk(_ page: CGPDFPage) -> (surname: Int, honorific: Int) {
+        let bands = nameBands(page)
+        guard let surname = bands.first?.top, let honorific = bands.last?.bottom else { fatalError("Missing recipient name ink") }
+        return (surname, honorific)
+    }
+
+    static func nameBands(_ page: CGPDFPage) -> [(top: Int, bottom: Int)] {
+        let box = page.getBoxRect(.mediaBox)
+        let ctx = CGContext(data: nil, width: 1000, height: 1480, bitsPerComponent: 8, bytesPerRow: 1000,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 1000, height: 1480))
+        ctx.scaleBy(x: 1000 / box.width, y: 1480 / box.height)
+        ctx.drawPDFPage(page)
+        ctx.flush()
+        let stride = ctx.bytesPerRow
+        defer { withExtendedLifetime(ctx) {} }
+        let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        func hasInk(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
+            for y in rows {
+                for x in columns where pixels[y * stride + x] < 150 { return true }
+            }
+            return false
+        }
+        var bands: [(top: Int, bottom: Int)] = []
+        var start: Int?
+        var empty = 0
+        for y in 300..<1200 {
+            if hasInk(500..<640, y..<(y + 1)) {
+                if start == nil { start = y }
+                empty = 0
+            } else if let top = start {
+                empty += 1
+                if empty >= 8 {
+                    let bottom = y - empty
+                    if bottom - top + 1 >= 8 { bands.append((top, bottom)) }
+                    start = nil
+                    empty = 0
+                }
+            }
+        }
+        if let top = start { bands.append((top, 1199)) }
+        return bands
     }
 
     // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
@@ -175,11 +336,52 @@ enum PostcardChecks {
             precondition(hasInk(x+3..<x+37, 1228..<1287), "Missing sender digit")
         }
         precondition(!hasInk(0..<390, 1205..<1225), "Sender crosses into postal boxes")
+        func inkEdges(_ columns: Range<Int>, _ rows: Range<Int>) -> (Int, Int)? {
+            var left: Int?, right: Int?
+            for x in columns {
+                if hasInk(x..<(x + 1), rows) {
+                    if left == nil { left = x }
+                    right = x
+                }
+            }
+            if let left, let right { return (left, right) }
+            return nil
+        }
+        if number == 1 {
+            func tallestGlyph(_ columns: Range<Int>, _ rows: Range<Int>) -> Int {
+                var best = 0, run = 0
+                for y in rows {
+                    if hasInk(columns, y..<(y + 1)) {
+                        run += 1
+                        best = max(best, run)
+                    } else {
+                        run = 0
+                    }
+                }
+                guard best > 0 else { fatalError("Missing name ink") }
+                return best
+            }
+            let senderName = tallestGlyph(110..<190, 800..<1200)
+            let recipientName = tallestGlyph(520..<610, 300..<1000)
+            precondition(senderName <= 40, "One sender name is taller than 4.0 mm")
+            precondition(senderName * 2 < recipientName, "One sender name is too close to the recipient name size")
+        }
+        switch number {
+        case 2, 3, 4, 6:
+            let split = number == 3 || number == 4 ? 270 : 240
+            guard let names = inkEdges(0..<split, 800..<1200),
+                  let address = inkEdges(split..<390, 680..<1200) else { fatalError("Missing sender name or address") }
+            precondition(names.0 >= 55, "Sender names left the postal-code span")
+            precondition(address.0 - names.1 >= 45, "Sender names too close to the sender address")
+        default: break
+        }
         switch number {
         case 3, 4:
-            precondition(!hasInk(0..<98, 800..<1200), "Sender too close to left edge")
-            precondition(hasInk(100..<150, 800..<1200), "Missing leftmost name")
-            precondition(hasInk(335..<370, 680..<1200), "Sender address was not shifted")
+            precondition(!hasInk(0..<50, 800..<1200), "Sender too close to left edge")
+            precondition(hasInk(50..<110, 800..<1200), "Missing leftmost name")
+            precondition(hasInk(320..<355, 680..<1200), "Sender address was not shifted")
+            guard let recipient = inkEdges(370..<720, 300..<1180) else { fatalError("Missing recipient name") }
+            precondition(recipient.0 - 349 >= 70, "Recipient names too close to the sender address")
         case 5:
             // Identical first/last characters isolate spacing from differences in glyph shapes.
             func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {
@@ -193,13 +395,14 @@ enum PostcardChecks {
         case 6:
             // ご家族様 ends on the same baseline as the head of household's 様, not at the given-name top.
             func inkRows(_ columns: Range<Int>) -> [Int] { (300..<1300).filter { hasInk(columns, $0..<($0 + 1)) } }
-            let summary = inkRows(390..<500), head = inkRows(510..<620)
+            let summary = inkRows(480..<575), head = inkRows(580..<680)
             precondition(!summary.isEmpty && !head.isEmpty && abs(summary.last! - head.last!) <= 10
                          && summary.first! > head.first!, "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
         case 8:
-            precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
-            precondition(hasInk(800..<824, 455..<495) && hasInk(827..<850, 455..<495), "Missing horizontal pair")
+            precondition(hasInk(865..<920, 270..<1150) && hasInk(800..<855, 780..<1150), "Missing address or building")
+            precondition(!hasInk(700..<795, 260..<1210), "Address used a third column")
+            precondition(hasInk(868..<890, 850..<890) && hasInk(894..<912, 850..<890), "Missing horizontal pair")
             precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
         case 9:
             // Hills spans the column vertically, followed by a separate upright A.

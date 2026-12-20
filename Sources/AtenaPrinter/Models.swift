@@ -4,6 +4,16 @@ import AppKit
 import Combine
 import CoreText
 
+enum StorageError: LocalizedError {
+    case invalidFormat
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidFormat: "このファイルは宛名印刷の住所録データとして読み込めませんでした。"
+        }
+    }
+}
+
 struct Sender: Identifiable, Codable, Hashable {
     var id = UUID()
     /// パターン名 (例: 家族, 個人, 仕事)
@@ -121,6 +131,12 @@ enum SingleCharPosition: String, Codable, CaseIterable {
 
 @MainActor
 final class Store: ObservableObject {
+    enum AccessState: Equatable {
+        case ready
+        case missingCustomFile(URL)
+        case unreadableFile(URL, String)
+    }
+
     @Published var recipients: [Recipient] = [] { didSet { scheduleSave() } }
     /// 差出人パターン (例: 家族 / 自分だけ / 実家)
     @Published var senders: [Sender] = [Sender()] { didSet { scheduleSave() } }
@@ -140,6 +156,10 @@ final class Store: ObservableObject {
     }
     @Published var settings = PrintSettings() { didSet { scheduleSave() } }
 
+    @Published private(set) var fileURL: URL
+    @Published private(set) var isCustomLocation: Bool = false
+    @Published private(set) var accessState: AccessState = .ready
+
     private struct Snapshot: Codable {
         var recipients: [Recipient]
         var sender: Sender?          // legacy (single sender)
@@ -148,35 +168,111 @@ final class Store: ObservableObject {
         var settings: PrintSettings
     }
 
-    private let url: URL
+    private static let customPathDefaultsKey = "customAddressBookPath"
+    private let usesPersistedLocation: Bool
     private var pendingSave: Task<Void, Never>?
     private var lifecycle: AnyCancellable?
+    private var loading = false
 
-    private static func defaultURL() -> URL {
+    static func standardURL() -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AtenaPrinter", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("data.json")
     }
-    private var loading = false
+
+    var displayPath: String {
+        (fileURL.path as NSString).abbreviatingWithTildeInPath
+    }
+
+    var locationShortLabel: String {
+        isCustomLocation ? fileURL.lastPathComponent : "このMac内 (標準)"
+    }
+
+    var isHighExposureLocation: Bool {
+        let path = fileURL.standardizedFileURL.path
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let riskyDirs = [
+            home.appendingPathComponent("Desktop").path,
+            home.appendingPathComponent("Documents").path,
+            home.appendingPathComponent("Downloads").path,
+            home.appendingPathComponent("Library/Mobile Documents").path,
+        ]
+        return riskyDirs.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
 
     init(fileURL: URL? = nil) {
-        url = fileURL ?? Self.defaultURL()
+        if let fileURL {
+            usesPersistedLocation = false
+            self.fileURL = fileURL
+            isCustomLocation = false
+        } else {
+            usesPersistedLocation = true
+            let std = Self.standardURL()
+            let saved = UserDefaults.standard.string(forKey: Self.customPathDefaultsKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !saved.isEmpty,
+               URL(fileURLWithPath: saved).standardizedFileURL != std.standardizedFileURL {
+                self.fileURL = URL(fileURLWithPath: saved)
+                isCustomLocation = true
+            } else {
+                self.fileURL = std
+                isCustomLocation = false
+            }
+        }
         // Keep this observer on the store: the last window can close before the app quits.
         let notifications = NotificationCenter.default
         lifecycle = notifications.publisher(for: NSApplication.willTerminateNotification)
             .merge(with: notifications.publisher(for: NSApplication.didResignActiveNotification))
             .sink { [weak self] _ in self?.flushPendingSave() }
-        loading = true
-        if let data = try? Data(contentsOf: url),
-           let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            recipients = s.recipients; settings = s.settings
-            senders = s.senders ?? [s.sender ?? Sender()]
-            if senders.isEmpty { senders = [Sender()] }
-            defaultSenderID = s.defaultSenderID
-        }
+        loadCurrentURL(allowMissingAsEmpty: !isCustomLocation)
+    }
+
+    private func applySnapshot(_ s: Snapshot) {
+        recipients = s.recipients
+        settings = s.settings
+        senders = s.senders ?? [s.sender ?? Sender()]
+        if senders.isEmpty { senders = [Sender()] }
+        defaultSenderID = s.defaultSenderID
         if !senders.contains(where: { $0.id == defaultSenderID }) { defaultSenderID = senders.first?.id }
-        loading = false
+    }
+
+    private func resetInMemoryData() {
+        recipients = []
+        senders = [Sender()]
+        defaultSenderID = senders.first?.id
+        settings = PrintSettings()
+    }
+
+    private func loadCurrentURL(allowMissingAsEmpty: Bool) {
+        pendingSave?.cancel()
+        pendingSave = nil
+        loading = true
+        defer { loading = false }
+
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            resetInMemoryData()
+            accessState = allowMissingAsEmpty ? .ready : .missingCustomFile(fileURL)
+            return
+        }
+
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            resetInMemoryData()
+            accessState = .unreadableFile(fileURL, error.localizedDescription)
+            return
+        }
+
+        if let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            applySnapshot(s)
+            accessState = .ready
+        } else {
+            resetInMemoryData()
+            accessState = .unreadableFile(fileURL, "JSON形式を解釈できませんでした。")
+        }
     }
 
     /// Cards to print: checked and not 喪中.
@@ -200,7 +296,7 @@ final class Store: ObservableObject {
     }
 
     private func scheduleSave() {
-        guard !loading else { return }
+        guard !loading, accessState == .ready else { return }
         pendingSave?.cancel()
         pendingSave = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(500)) }
@@ -210,16 +306,110 @@ final class Store: ObservableObject {
         }
     }
 
-    private func flushPendingSave() {
-        guard let pendingSave else { return }
-        pendingSave.cancel()
+    private func writeSnapshotNow() throws {
+        let dir = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let s = Snapshot(recipients: recipients, sender: nil, senders: senders, defaultSenderID: defaultSenderID, settings: settings)
+        let raw = try JSONEncoder().encode(s)
+        try raw.write(to: fileURL, options: .atomic)
+    }
+
+    private func flushPendingSave() {
+        guard accessState == .ready, let pendingSave else { return }
+        pendingSave.cancel()
         do {
-            try JSONEncoder().encode(s).write(to: url, options: .atomic)
+            try writeSnapshotNow()
             self.pendingSave = nil
         } catch {
             // Leave the save pending so a later edit or lifecycle notification retries it.
             NSLog("住所録を保存できませんでした: %@", error.localizedDescription)
+        }
+    }
+
+    func saveNow() {
+        guard accessState == .ready else { return }
+        if pendingSave != nil || !FileManager.default.fileExists(atPath: fileURL.path) {
+            pendingSave?.cancel()
+            pendingSave = nil
+            try? writeSnapshotNow()
+        }
+    }
+
+    func moveStorageLocation(to newURL: URL, removeOldFile: Bool) throws {
+        guard accessState == .ready else { return }
+        pendingSave?.cancel()
+        pendingSave = nil
+        let oldURL = fileURL
+        fileURL = newURL
+        do {
+            try writeSnapshotNow()
+        } catch {
+            fileURL = oldURL
+            throw error
+        }
+        updatePersistedLocation(newURL)
+        if removeOldFile && oldURL.standardizedFileURL != newURL.standardizedFileURL
+            && FileManager.default.fileExists(atPath: oldURL.path) {
+            try? FileManager.default.removeItem(at: oldURL)
+        }
+    }
+
+    func openExistingFile(at newURL: URL) throws {
+        if accessState == .ready { flushPendingSave() }
+        let data = try Data(contentsOf: newURL)
+        guard (try? JSONDecoder().decode(Snapshot.self, from: data)) != nil else {
+            throw StorageError.invalidFormat
+        }
+        fileURL = newURL
+        updatePersistedLocation(newURL)
+        loadCurrentURL(allowMissingAsEmpty: false)
+    }
+
+    func reloadFromCurrentURL() {
+        loadCurrentURL(allowMissingAsEmpty: !isCustomLocation)
+    }
+
+    func createNewAtCurrentURL() throws {
+        loading = true
+        defer { loading = false }
+        resetInMemoryData()
+        accessState = .ready
+        try writeSnapshotNow()
+    }
+
+    func switchToStandardLocation(copyCurrentIfUnlocked: Bool, removeOldCustomFile: Bool = false) throws {
+        let std = Self.standardURL()
+        if copyCurrentIfUnlocked && accessState == .ready {
+            try moveStorageLocation(to: std, removeOldFile: removeOldCustomFile)
+        } else {
+            fileURL = std
+            updatePersistedLocation(std)
+            loadCurrentURL(allowMissingAsEmpty: true)
+        }
+    }
+
+    func revealInFinder() {
+        if accessState == .ready {
+            flushPendingSave()
+            if !FileManager.default.fileExists(atPath: fileURL.path) {
+                try? writeSnapshotNow()
+            }
+        }
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        } else {
+            NSWorkspace.shared.open(fileURL.deletingLastPathComponent())
+        }
+    }
+
+    private func updatePersistedLocation(_ url: URL) {
+        let isStd = url.standardizedFileURL == Self.standardURL().standardizedFileURL
+        isCustomLocation = !isStd
+        guard usesPersistedLocation else { return }
+        if isStd {
+            UserDefaults.standard.removeObject(forKey: Self.customPathDefaultsKey)
+        } else {
+            UserDefaults.standard.set(url.path, forKey: Self.customPathDefaultsKey)
         }
     }
 }
