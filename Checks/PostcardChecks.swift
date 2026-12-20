@@ -198,7 +198,7 @@ enum PostcardChecks {
                 fatalError("Missing sender name or address")
             }
             precondition(senderNameLeft >= 45 && senderNameLeft <= 70, "Sender names miss the zip span")
-            precondition(senderAddressLeft - senderNameRight >= 8, "Sender names too close to sender address")
+            precondition(senderAddressLeft - senderNameRight >= 18, "Sender names too close to sender address")
             precondition(hasInk(278..<312, 680..<1200), "Sender address missing")
             precondition(!hasInk(330..<370, 680..<1200), "Sender address still shifted toward recipient")
         case 5:
