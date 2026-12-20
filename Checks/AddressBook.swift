@@ -2,7 +2,7 @@ import Foundation
 
 @main
 enum AddressBookChecks {
-    static func main() throws {
+    @MainActor static func main() throws {
         let decoder = JSONDecoder()
         let legacyNames = Data(#"{"givenNames":["太郎","花子","花子"]}"#.utf8)
         var sender = try decoder.decode(Sender.self, from: legacyNames)
@@ -85,6 +85,22 @@ enum AddressBookChecks {
             from: "姓,名,氏名\n鈴木,一郎,山田 太郎", senders: [], kind: .columns(named)
         ).recipients
         precondition(namedRows[0].lastName == "鈴木" && namedRows[0].firstName == "一郎")
+
+        let storeURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("atena-address-book-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+        let store = Store(fileURL: storeURL)
+        let first = Recipient(lastName: "甲")
+        let second = Recipient(lastName: "乙")
+        let third = Recipient(lastName: "丙")
+        store.recipients = [first, second, third]
+        store.removeRecipients([first.id, third.id])
+        precondition(store.recipients.map(\.id) == [second.id])
+        store.removeRecipients([second.id])
+        precondition(store.recipients.isEmpty)
+        store.recipients = [first, second]
+        store.clearRecipients()
+        precondition(store.recipients.isEmpty)
 
         print("Address book checks passed")
     }

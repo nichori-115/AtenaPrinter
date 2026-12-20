@@ -182,6 +182,14 @@ final class Store: ObservableObject {
     /// Cards to print: checked and not 喪中.
     var printTargets: [Recipient] { recipients.filter(\.isSending) }
 
+    func removeRecipients(_ ids: Set<Recipient.ID>) {
+        recipients.removeAll { ids.contains($0.id) }
+    }
+
+    func clearRecipients() {
+        recipients = []
+    }
+
     /// Binding to one field of a recipient by id (for Table cells).
     func binding<T>(_ id: Recipient.ID, _ kp: WritableKeyPath<Recipient, T>) -> Binding<T> {
         Binding(get: { [unowned self] in
