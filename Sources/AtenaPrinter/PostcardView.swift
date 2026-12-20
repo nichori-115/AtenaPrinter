@@ -113,9 +113,16 @@ struct PostcardView: View {
         let addressLeft = x - CGFloat(addressColumns - 1) * step - size / 2
         let shiftRight = recipient.honorific != "御中" && !recipient.givenNames.isEmpty && block.count <= 2
         let centerX: CGFloat = shiftRight ? min(58, addressLeft - 10) : 50
+        let colRatio: CGFloat = block.count == 2 ? 1.25 : 1.30
+        let maxWidth: CGFloat = sender.enabled ? 32 : 34
+        let nameFont = min(8.5, maxWidth / (1 + CGFloat(block.count - 1) * colRatio))
+        let blockWidth = nameFont * (1 + CGFloat(block.count - 1) * colRatio)
+        let roomLimit = addressLeft - 6 - blockWidth
+        let preferredLeft: CGFloat = sender.enabled ? (block.count >= 3 ? 43 : 39) : 12
+        let leftLimit = sender.enabled ? max(39, min(preferredLeft, roomLimit)) : 12
         drawNames(ctx, s, block, centerX: centerX, top: 30, bottom: 118, maxFont: 8.5,
-                  maxWidth: sender.enabled ? 32 : 34, leftLimit: sender.enabled ? 39 : 12,
-                  colRatio: block.count == 2 ? 1.25 : 1.30, isSender: false)
+                  maxWidth: maxWidth, leftLimit: leftLimit,
+                  colRatio: colRatio, isSender: false)
     }
 
     private struct NameBlock {
