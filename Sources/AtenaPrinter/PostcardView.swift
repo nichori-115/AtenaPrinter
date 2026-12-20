@@ -170,7 +170,7 @@ struct PostcardView: View {
         let units = max(lastLen + maxGiven + fixed, lastLen + gapLastGiven + summaryLen)
         guard units > 0 else { return }
         let personal = !isSender && maxGiven > 0
-        let columnGap: CGFloat = 1.15
+        let columnGap: CGFloat = 0.62
         var f = personal
             ? min(maxFont, n <= 1 ? maxWidth : max(2.4, (maxWidth - (n - 1) * columnGap) / n))
             : min(maxFont, available / units, maxWidth / (1 + (n - 1) * colRatio))
@@ -240,8 +240,15 @@ struct PostcardView: View {
             honPitch = giv
             gapLG = gap.0
             gapGH = gap.1
-            let targetBottom = bottom - 0.6
-            start = max(top, min(targetBottom - used + f * 0.22, top + max(0, available - used) * 0.16))
+            let inkBelowLayoutBottom = giv / 2 - f * 0.445
+            let maxInkBottom: CGFloat = 117.8
+            let maxStart = maxInkBottom - used + inkBelowLayoutBottom
+            if n <= 3 {
+                let desiredStart = 116.9 - used + inkBelowLayoutBottom
+                start = min(max(top, desiredStart), max(top, maxStart))
+            } else {
+                start = min(max(top, top + 2), max(top, maxStart))
+            }
         } else {
             let p: CGFloat
             if !isSender && n >= 3 {
