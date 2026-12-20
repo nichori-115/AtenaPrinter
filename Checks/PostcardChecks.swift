@@ -158,6 +158,12 @@ enum PostcardChecks {
             }
             return false
         }
+        func firstInkColumn(_ columns: Range<Int>, _ rows: Range<Int>) -> Int? {
+            columns.first { hasInk($0..<($0 + 1), rows) }
+        }
+        func lastInkColumn(_ columns: Range<Int>, _ rows: Range<Int>) -> Int? {
+            columns.last { hasInk($0..<($0 + 1), rows) }
+        }
         for x in [443, 513, 583, 659, 727, 795, 863] {
             precondition(hasInk(x+5..<x+52, 125..<195), "Missing recipient digit")
             precondition(!hasInk(x..<x+57, 118..<123), "Printed guide or digit out of bounds")
@@ -175,11 +181,19 @@ enum PostcardChecks {
             precondition(hasInk(x+3..<x+37, 1228..<1287), "Missing sender digit")
         }
         precondition(!hasInk(0..<390, 1205..<1225), "Sender crosses into postal boxes")
+        // Recipient names start at or after 38 mm. Starting the name scan at 38 mm
+        // keeps a right-shifted sender address from counting as a recipient name.
+        guard let addressRight = lastInkColumn(230..<370, 680..<1200),
+              let nameLeft = firstInkColumn(380..<700, 300..<1180) else {
+            fatalError("Missing sender address or recipient names")
+        }
+        precondition(nameLeft - addressRight >= 75, "Sender address too close to recipient names")
         switch number {
         case 3, 4:
             precondition(!hasInk(0..<98, 800..<1200), "Sender too close to left edge")
             precondition(hasInk(100..<150, 800..<1200), "Missing leftmost name")
-            precondition(hasInk(335..<370, 680..<1200), "Sender address was not shifted")
+            precondition(hasInk(278..<312, 680..<1200), "Sender address missing")
+            precondition(!hasInk(330..<370, 680..<1200), "Sender address still shifted toward recipient")
         case 5:
             // Identical first/last characters isolate spacing from differences in glyph shapes.
             func bounds(_ columns: Range<Int>) -> (top: Int, bottom: Int) {
@@ -200,7 +214,8 @@ enum PostcardChecks {
         case 8:
             precondition(hasInk(865..<920, 270..<1150) && hasInk(735..<785, 780..<1150), "Missing address or building")
             precondition(hasInk(800..<824, 455..<495) && hasInk(827..<850, 455..<495), "Missing horizontal pair")
-            precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
+            precondition(hasInk(278..<312, 680..<1150) && hasInk(238..<258, 750..<1000), "Sender not wrapped")
+            precondition(!hasInk(320..<340, 680..<1150), "Wrapped sender address stayed too far right")
         case 9:
             // Hills spans the column vertically, followed by a separate upright A.
             precondition(hasInk(805..<845, 505..<550) && hasInk(805..<845, 585..<630), "Missing rotated Hills")

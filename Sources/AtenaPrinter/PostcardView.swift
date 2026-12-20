@@ -14,9 +14,6 @@ enum Postcard {
     static let senderZipX: [CGFloat] = [5.5, 9.5, 13.5, 18.5, 22.5, 26.5, 30.5]
     static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
     static let senderBottom = senderZipTop - 2.5
-
-    // Leave 10 mm on the left and room before the recipient at 39 mm.
-    static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 3 : 0 }
 }
 
 struct PostcardView: View {
@@ -203,22 +200,21 @@ struct PostcardView: View {
         let block = NameBlock(lastName: sender.lastName, given: sender.givenNames.map(\.text).filter { !$0.isEmpty },
                               honorific: "", summary: settings.senderFamilyAbbreviation ? "家族一同" : nil)
         let large = block.count >= 3
-        drawNames(ctx, s, block, centerX: large ? 17.5 : (block.count == 2 ? 15 : 17),
-                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 15 : 16,
-                  leftLimit: 0, colRatio: large ? 1.15 : 1.35, isSender: true)
+        drawNames(ctx, s, block, centerX: large ? 16 : (block.count == 2 ? 15 : 17),
+                  top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 12 : 16,
+                  leftLimit: large ? 10 : 0, colRatio: large ? 1.15 : 1.35, isSender: true)
 
-        let shift = Postcard.senderShift(for: block.count)
         let address = Vertical.tokenizeAddress(sender.address1, digits: settings.addressDigits)
         let building = Vertical.tokenizeAddress(sender.address2, digits: settings.addressDigits)
         let columns = building.isEmpty ? Vertical.splitAddress(address, maxPerColumn: 14) : [address, building]
         let top: CGFloat = 68, bottom = Postcard.senderBottom
         let f = min(3.4, (bottom - top) / max(1, Vertical.tokenUnits(columns[0])))
-        Vertical.drawTokens(ctx, columns[0], x: (32 + shift) * s, top: top * s,
+        Vertical.drawTokens(ctx, columns[0], x: 29.5 * s, top: top * s,
                             fontSize: f * s, pitch: f * s, fontName: settings.fontName)
         if columns.count == 2 {
             let y = top + f * 2
             let size = min(f, (bottom - y) / max(1, Vertical.tokenUnits(columns[1])))
-            Vertical.drawTokens(ctx, columns[1], x: (27.5 + shift) * s, top: y * s,
+            Vertical.drawTokens(ctx, columns[1], x: 25 * s, top: y * s,
                                 fontSize: size * s, pitch: size * s, fontName: settings.fontName)
         }
     }
