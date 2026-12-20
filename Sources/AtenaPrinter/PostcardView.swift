@@ -157,24 +157,32 @@ struct PostcardView: View {
         let gapLastGiven: CGFloat = lastLen > 0 && maxGiven > 0 ? 0.9 : 0
         let gapGivenHon: CGFloat = honLen > 0 && (lastLen > 0 || maxGiven > 0) ? 0.55 : 0
         let available = bottom - top
-        let fixed = gapLastGiven + gapGivenHon + honLen
+        let gaps = gapLastGiven + gapGivenHon
+        let fixed = gaps + honLen
         let units = max(lastLen + maxGiven + fixed, lastLen + gapLastGiven + summaryLen)
         guard units > 0 else { return }
         let f = min(maxFont, available / units, maxWidth / (1 + (n - 1) * colRatio))
         let colGap = f * colRatio
         let span = (n - 1) * colGap
         let firstX = max(centerX + span / 2, leftLimit + span + f / 2)
+        let stretchHonorific = honLen > 1
 
         func height(_ pitch: CGFloat) -> CGFloat {
-            let tail = max(maxGiven * pitch + (gapGivenHon + honLen) * f, summaryLen * f)
+            let honPitch = stretchHonorific ? pitch : f
+            let tail = max(maxGiven * pitch + gapGivenHon * f + honLen * honPitch, summaryLen * (isSender ? pitch : f))
             return lastLen * pitch + gapLastGiven * f + tail
         }
         let p: CGFloat
         if !isSender && n >= 3 {
             p = min(f * (n >= 4 ? 2.0 : 1.6), (available - fixed * f) / (lastLen + maxGiven))
         } else {
-            p = height(f * 1.04) <= available ? f * 1.04 : f
+            let short = lastLen <= 1 && maxGiven <= 1
+            let cap = f * (isSender ? (short ? 1.55 : 2.1) : (short ? 1.22 : 1.42))
+            let fit = (available - gaps * f) / max(1, lastLen + maxGiven + (stretchHonorific ? honLen : 0))
+            let stretched = min(cap, fit)
+            p = stretched >= f && height(stretched) <= available ? stretched : (height(f * 1.04) <= available ? f * 1.04 : f)
         }
+        let honPitch = stretchHonorific ? p : f
         let balance: CGFloat = isSender ? 0.88 : 0.28
         let start = top + max(0, available - height(p)) * balance
         let givenTop = start + lastLen * p + gapLastGiven * f
@@ -199,12 +207,14 @@ struct PostcardView: View {
                 Vertical.drawColumn(ctx, name, x: x, top: givenTop * s, fontSize: f * s, pitch: p * s, fontName: font)
             }
             Vertical.drawColumn(ctx, block.honorific, x: x, top: honTop * s,
-                                fontSize: f * s, pitch: f * s, fontName: font)
+                                fontSize: f * s, pitch: honPitch * s, fontName: font)
         }
         if let summary = block.summary {
-            let y = max(givenTop, honTop + (honLen - summaryLen) * f)
+            let honEnd = honLen > 0 ? honTop + honLen * honPitch : givenTop + maxGiven * p
+            let summaryPitch = isSender ? p : max(f, (honEnd - givenTop) / max(1, summaryLen))
+            let y = isSender ? givenTop : honEnd - summaryLen * summaryPitch
             Vertical.drawColumn(ctx, summary, x: (firstX - colGap) * s, top: y * s,
-                                fontSize: f * s, pitch: f * s, fontName: font)
+                                fontSize: f * s, pitch: summaryPitch * s, fontName: font)
         }
     }
 
@@ -217,7 +227,7 @@ struct PostcardView: View {
         let large = block.count >= 3
         drawNames(ctx, s, block, centerX: large ? 14.2 : (block.count == 2 ? 14 : 17),
                   top: 80, bottom: Postcard.senderBottom, maxFont: 5.5, maxWidth: large ? 17.5 : 16,
-                  leftLimit: 5.5, colRatio: large ? 1.15 : 1.35, isSender: true)
+                  leftLimit: 5.5, colRatio: large ? 1.05 : 1.35, isSender: true)
 
         let shift = Postcard.senderShift(for: block.count)
         let address = Vertical.tokenizeAddress(sender.address1, digits: settings.addressDigits)
