@@ -142,7 +142,63 @@ enum PostcardChecks {
         if CommandLine.arguments.count == 2 {
             try output.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .withoutOverwriting)
         }
+        try checkNameBalance()
         print("\(rendered.pageCount) postcard pages: postal codes, margins, names and addresses passed")
+    }
+
+    @MainActor static func checkNameBalance() throws {
+        var sender = Sender()
+        sender.enabled = false
+        func ink(_ last: String, _ first: String) -> (surname: Int, honorific: Int) {
+            var card = Recipient.sample
+            card.lastName = last
+            card.firstName = first
+            card.renmei = []
+            card.postalCode = "1234567"
+            card.address1 = "東京都千代田区千代田1-1"
+            card.address2 = ""
+            let data = Printer.makePDF([card], senderFor: { _ in sender }, settings: PrintSettings())
+            guard let page = PDFDocument(data: data)?.page(at: 0)?.pageRef else { fatalError("Missing name page") }
+            return nameInk(page)
+        }
+        let minamiTaro = ink("南", "太郎")
+        let minamiKaoru = ink("南", "薫")
+        let yamadaTaro = ink("山田", "太郎")
+        let yamadaKaoru = ink("山田", "薫")
+        let igarashi = ink("五十嵐", "友哉")
+        precondition(abs(minamiTaro.surname - minamiKaoru.surname) <= 15, "南太郎 and 南薫 surname starts differ by more than 1.5 mm")
+        precondition(abs(minamiTaro.honorific - minamiKaoru.honorific) <= 15, "南太郎 and 南薫 様 bottoms differ by more than 1.5 mm")
+        precondition(abs(yamadaTaro.surname - yamadaKaoru.surname) <= 15, "山田太郎 and 山田薫 surname starts differ by more than 1.5 mm")
+        precondition(abs(yamadaTaro.honorific - yamadaKaoru.honorific) <= 15, "山田太郎 and 山田薫 様 bottoms differ by more than 1.5 mm")
+        // Old compact 南薫 sat in a bottom cluster: surname ink started near 79.2 mm, 様 ended near 116.8 mm.
+        precondition(minamiKaoru.surname < 450, "南薫 surname still starts in the old compact bottom cluster")
+        precondition(minamiKaoru.honorific > 792, "南薫 様 is not lower than the old compact bottom cluster")
+        precondition(abs(minamiKaoru.honorific - minamiTaro.honorific) <= 15, "南薫 様 bottom does not match 南太郎")
+        precondition(abs(yamadaTaro.surname - igarashi.surname) <= 15, "山田太郎 and 五十嵐友哉 surname starts differ by more than 1.5 mm")
+        print("recipient name balance: surname starts and 様 bottoms agree")
+    }
+
+    static func nameInk(_ page: CGPDFPage) -> (surname: Int, honorific: Int) {
+        let box = page.getBoxRect(.mediaBox)
+        let ctx = CGContext(data: nil, width: 1000, height: 1480, bitsPerComponent: 8, bytesPerRow: 1000,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 1000, height: 1480))
+        ctx.scaleBy(x: 1000 / box.width, y: 1480 / box.height)
+        ctx.drawPDFPage(page)
+        ctx.flush()
+        let stride = ctx.bytesPerRow
+        defer { withExtendedLifetime(ctx) {} }
+        let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        func hasInk(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
+            for y in rows {
+                for x in columns where pixels[y * stride + x] < 150 { return true }
+            }
+            return false
+        }
+        let rows = (300..<1200).filter { hasInk(400..<780, $0..<($0 + 1)) }
+        guard let surname = rows.first, let honorific = rows.last else { fatalError("Missing recipient name ink") }
+        return (surname, honorific)
     }
 
     // The PDF origin is bottom-left, but the bitmap's first scanline is the top of the page.
