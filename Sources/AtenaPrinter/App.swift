@@ -42,6 +42,9 @@ final class UIState: ObservableObject {
     @Published var showsEditor = true
     @Published var zoom: CGFloat = 1
     @Published var showContacts = false
+    @Published var showCSVImport = false
+    @Published var csvImportFileName = ""
+    @Published var csvImportText = ""
     @Published var previewIndex = 0
     @Published var editingSenderID: UUID?
 
@@ -77,6 +80,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $ui.showContacts) {
             ContactsImportSheet(isPresented: $ui.showContacts, onImport: ui.reveal)
+        }
+        .sheet(isPresented: $ui.showCSVImport) {
+            CSVImportSheet(isPresented: $ui.showCSVImport, fileName: ui.csvImportFileName,
+                           text: ui.csvImportText, onImport: ui.reveal)
         }
     }
 }

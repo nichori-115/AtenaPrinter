@@ -39,7 +39,7 @@ struct RecipientsStep: View {
                 if selected.count == 1 {
                     RecipientEditor(recipient: store.binding(recipient.id, \.self), field: $field, senders: store.senders,
                                     defaultSender: store.defaultSender) {
-                        store.recipients.removeAll { $0.id == recipient.id }
+                        store.removeRecipients([recipient.id])
                     }
                     .onSubmit { field = nil }
                     .id(recipient.id)
@@ -85,6 +85,9 @@ struct RecipientsStep: View {
                     Button("CSVファイルから取り込む…") { importCSV() }
                     Divider()
                     Button("CSVに書き出す (バックアップ)…") { exportCSV() }
+                    Divider()
+                    Button("住所録を空にする…") { clearAddressBook() }
+                        .disabled(store.recipients.isEmpty)
                 } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
                 .fixedSize()
             }
@@ -158,20 +161,22 @@ struct RecipientsStep: View {
             let data = try Data(contentsOf: url)
             guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS)
             else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-            let (new, unresolved) = try CSVImporter.recipients(from: text, senders: store.senders)
-            if !unresolved.isEmpty {
-                let alert = NSAlert()
-                alert.messageText = "一致する差出人を特定できません"
-                alert.informativeText = "該当するパターン：\(unresolved.sorted().joined(separator: "、"))\nこの宛先には「いつもの差出人」を使います。"
-                alert.addButton(withTitle: "キャンセル")
-                alert.addButton(withTitle: "取り込む")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
-            }
-            store.recipients.append(contentsOf: new)
-            if let first = new.first { ui.reveal(first.id) }
+            ui.csvImportFileName = url.lastPathComponent
+            ui.csvImportText = text
+            ui.showCSVImport = true
         } catch {
             NSAlert(error: error).runModal()
         }
+    }
+    private func clearAddressBook() {
+        guard !store.recipients.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "住所録を空にしますか？"
+        alert.informativeText = "\(store.recipients.count)件の宛先をすべて削除します。差出人のパターンは残ります。"
+        alert.addButton(withTitle: "キャンセル")
+        alert.addButton(withTitle: "空にする")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        store.clearRecipients()
     }
     private func exportCSV() {
         let panel = NSSavePanel()
@@ -256,6 +261,7 @@ private struct BatchEditor: View {
                     }
                     .disabled(!canApply(action))
                 }
+                Button("選択した宛先を削除", role: .destructive) { deleteSelected() }
             } header: {
                 Text("\(selection.count)件を一括変更")
             } footer: {
@@ -279,5 +285,15 @@ private struct BatchEditor: View {
             case .clearMourning: recipient.isMourning
             }
         }
+    }
+
+    private func deleteSelected() {
+        let alert = NSAlert()
+        alert.messageText = "選択した宛先を削除しますか？"
+        alert.informativeText = "\(selection.count)件の宛先を住所録から削除します。"
+        alert.addButton(withTitle: "キャンセル")
+        alert.addButton(withTitle: "削除")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        store.removeRecipients(Set(selection.map(\.id)))
     }
 }
