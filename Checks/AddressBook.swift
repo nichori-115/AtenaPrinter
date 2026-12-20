@@ -52,6 +52,40 @@ enum AddressBookChecks {
             _ = try CSVImporter.recipients(from: "姓,喪中\n山田,?", senders: [])
             preconditionFailure("Unrecognized mourning flag")
         } catch CSVImporter.CSVError.invalidFlag {}
+
+        let sample = try String(contentsOfFile: "sample.csv", encoding: .utf8)
+        let sampleRows = try CSVImporter.recipients(from: sample, senders: []).recipients
+        precondition(sampleRows.count == 2)
+        precondition(sampleRows[0].lastName == "佐々木" && sampleRows[0].firstName == "健太郎")
+        precondition(sampleRows[0].givenNames == ["健太郎", "由美", "翔"])
+        precondition(sampleRows[1].lastName == "田中" && sampleRows[1].postalCode == "5300001")
+
+        let foreign = "名前,郵便番号,住所\n山田 太郎,1000001,東京都千代田区千代田1-1\n佐藤　花子,5300001,大阪市北区梅田3-1-1"
+        let foreignTable = CSVImporter.table(from: foreign)
+        precondition(foreignTable.headers == ["名前", "郵便番号", "住所"] && foreignTable.rows.count == 2)
+        let guessed = CSVImporter.guessMap(headers: foreignTable.headers)
+        precondition(guessed.fullName == 0 && guessed.postalCode == 1 && guessed.address1 == 2)
+        precondition(guessed.lastName == nil && guessed.firstName == nil)
+        let mapped = try CSVImporter.recipients(from: foreign, senders: [], kind: .columns(guessed)).recipients
+        precondition(mapped.count == 2)
+        precondition(mapped[0].lastName == "山田" && mapped[0].firstName == "太郎")
+        precondition(mapped[0].postalCode == "1000001" && mapped[0].address1 == "東京都千代田区千代田1-1")
+        precondition(mapped[1].lastName == "佐藤" && mapped[1].firstName == "花子")
+        let unmapped = try CSVImporter.recipients(from: foreign, senders: []).recipients
+        precondition(unmapped[0].lastName.isEmpty && unmapped[0].firstName.isEmpty)
+        precondition(unmapped[0].address1 == "東京都千代田区千代田1-1")
+
+        var nameOnly = CSVColumnMap()
+        nameOnly.fullName = 0
+        let split = try CSVImporter.recipients(from: "氏名\n山田", senders: [], kind: .columns(nameOnly)).recipients
+        precondition(split[0].lastName == "山田" && split[0].firstName.isEmpty)
+        var named = CSVColumnMap()
+        named.lastName = 0; named.firstName = 1; named.fullName = 2
+        let namedRows = try CSVImporter.recipients(
+            from: "姓,名,氏名\n鈴木,一郎,山田 太郎", senders: [], kind: .columns(named)
+        ).recipients
+        precondition(namedRows[0].lastName == "鈴木" && namedRows[0].firstName == "一郎")
+
         print("Address book checks passed")
     }
 }
