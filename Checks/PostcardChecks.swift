@@ -234,7 +234,7 @@ enum PostcardChecks {
         case 6:
             // ご家族様 ends on the same baseline as the head of household's 様, not at the given-name top.
             func inkRows(_ columns: Range<Int>) -> [Int] { (300..<1300).filter { hasInk(columns, $0..<($0 + 1)) } }
-            let summary = inkRows(390..<500), head = inkRows(510..<620)
+            let summary = inkRows(480..<575), head = inkRows(580..<680)
             precondition(!summary.isEmpty && !head.isEmpty && abs(summary.last! - head.last!) <= 10
                          && summary.first! > head.first!, "Misplaced ご家族様")
             precondition(hasInk(85..<140, 1135..<1200), "Missing 家族一同")
