@@ -1,5 +1,24 @@
 import Foundation
 
+struct CSVColumnMap: Equatable {
+    var postalCode: Int?
+    var address1: Int?
+    var address2: Int?
+    var lastName: Int?
+    var firstName: Int?
+    var fullName: Int?
+    var honorific: Int?
+    var sending: Int?
+    var mourning: Int?
+    var sender: Int?
+    var renmei: [Int] = []
+}
+
+enum CSVImportKind {
+    case appHeaders
+    case columns(CSVColumnMap)
+}
+
 /// CSV import. Header row required. Recognised columns:
 /// 郵便番号, 住所1, 住所2, 姓, 名, 連名1…連名9 (or 連名 with "・" / "/" separated names), 敬称, 送る, 喪中, 差出人
 enum CSVImporter {
@@ -72,21 +91,55 @@ enum CSVImporter {
         return "\u{FEFF}" + lines.joined(separator: "\r\n") + "\r\n"
     }
 
-    static func recipients(from text: String, senders: [Sender]) throws
-        -> (recipients: [Recipient], unresolved: Set<String>) {
-        let byName = patterns(senders)
-        var unresolved = Set<String>()
+    static func table(from text: String) -> (headers: [String], rows: [[String]]) {
         let rows = parse(text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text)
         guard let header = rows.first else { return ([], []) }
-        let h = header.map { $0.trimmingCharacters(in: .whitespaces) }
-        func idx(_ names: String...) -> Int? { h.firstIndex { names.contains($0) } }
-        let iZip = idx("郵便番号", "zip", "postal"), iA1 = idx("住所1", "住所", "address1")
-        let iA2 = idx("住所2", "address2"), iL = idx("姓", "last"), iF = idx("名", "first")
-        let iH = idx("敬称", "honorific")
-        let sending = idx("送る"), mourning = idx("喪中"), sender = idx("差出人")
-        let renmeiCols = h.indices.filter { h[$0].hasPrefix("連名") }
+        return (header.map { $0.trimmingCharacters(in: .whitespaces) }, Array(rows.dropFirst()))
+    }
 
-        let recipients = try rows.dropFirst().map { r in
+    static func guessMap(headers: [String]) -> CSVColumnMap {
+        let h = headers.map { $0.trimmingCharacters(in: .whitespaces) }
+        func idx(_ names: String...) -> Int? { h.firstIndex { names.contains($0) } }
+        var map = CSVColumnMap()
+        map.postalCode = idx("郵便番号", "zip", "postal")
+        map.address1 = idx("住所1", "住所", "address1")
+        map.address2 = idx("住所2", "address2")
+        map.lastName = idx("姓", "last")
+        map.firstName = idx("名", "first")
+        map.fullName = idx("氏名", "名前", "name")
+        map.honorific = idx("敬称", "honorific")
+        map.sending = idx("送る")
+        map.mourning = idx("喪中")
+        map.sender = idx("差出人")
+        map.renmei = h.indices.filter { h[$0].hasPrefix("連名") }
+        return map
+    }
+
+    static func recipients(from text: String, senders: [Sender]) throws
+        -> (recipients: [Recipient], unresolved: Set<String>) {
+        try recipients(from: text, senders: senders, kind: .appHeaders)
+    }
+
+    static func recipients(from text: String, senders: [Sender], kind: CSVImportKind) throws
+        -> (recipients: [Recipient], unresolved: Set<String>) {
+        let (headers, rows) = table(from: text)
+        guard !headers.isEmpty else { return ([], []) }
+        let map: CSVColumnMap
+        let splitFullName: Bool
+        switch kind {
+        case .appHeaders:
+            var guessed = guessMap(headers: headers)
+            guessed.fullName = nil
+            map = guessed
+            splitFullName = false
+        case .columns(let columns):
+            map = columns
+            splitFullName = true
+        }
+
+        let byName = patterns(senders)
+        var unresolved = Set<String>()
+        let recipients = try rows.map { r in
             func v(_ i: Int?) -> String { guard let i, i < r.count else { return "" }; return r[i].trimmingCharacters(in: .whitespaces) }
             func flag(_ column: Int?, fallback: Bool) throws -> Bool {
                 guard let column else { return fallback }
@@ -94,16 +147,26 @@ enum CSVImporter {
                 case "": return fallback
                 case "1", "true", "yes", "はい": return true
                 case "0", "false", "no", "いいえ": return false
-                default: throw CSVError.invalidFlag(h[column], v(column))
+                default:
+                    let name = column < headers.count ? headers[column] : ""
+                    throw CSVError.invalidFlag(name, v(column))
                 }
             }
             var rec = Recipient()
-            rec.postalCode = v(iZip); rec.address1 = v(iA1); rec.address2 = v(iA2)
-            rec.lastName = v(iL); rec.firstName = v(iF)
-            if let iH, !v(iH).isEmpty { rec.honorific = v(iH) }
-            rec.selected = try flag(sending, fallback: true)
-            rec.isMourning = try flag(mourning, fallback: false)
-            let label = v(sender)
+            rec.postalCode = v(map.postalCode); rec.address1 = v(map.address1); rec.address2 = v(map.address2)
+            rec.lastName = v(map.lastName); rec.firstName = v(map.firstName)
+            if splitFullName, rec.lastName.isEmpty, rec.firstName.isEmpty {
+                let full = v(map.fullName)
+                if !full.isEmpty {
+                    let parts = full.split(whereSeparator: { $0 == " " || $0 == "　" }).map(String.init)
+                    rec.lastName = parts.first ?? ""
+                    rec.firstName = parts.dropFirst().joined(separator: " ")
+                }
+            }
+            if let honorific = map.honorific, !v(honorific).isEmpty { rec.honorific = v(honorific) }
+            rec.selected = try flag(map.sending, fallback: true)
+            rec.isMourning = try flag(map.mourning, fallback: false)
+            let label = v(map.sender)
             if !label.isEmpty {
                 if let matches = byName[label], matches.count == 1 {
                     rec.senderID = matches[0].id
@@ -111,7 +174,7 @@ enum CSVImporter {
                     unresolved.insert(label)
                 }
             }
-            rec.renmei = renmeiCols.flatMap {
+            rec.renmei = map.renmei.flatMap {
                 v($0).split(whereSeparator: { "・/／,、".contains($0) }).map { GivenName(String($0)) }
             }
             return rec
