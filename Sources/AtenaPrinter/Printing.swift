@@ -178,6 +178,7 @@ enum Printer {
         let view = PostcardPrintView(doc: doc, cardSize: Postcard.sizePt)
         let op = NSPrintOperation(view: view, printInfo: info)
         op.jobTitle = "宛名印刷 (\(cards.count)枚)"
+        op.printPanel.options.insert(.showsPageRange)
         op.showsPrintPanel = true
         op.showsProgressPanel = true
         op.run()

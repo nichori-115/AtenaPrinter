@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct RecipientsStep: View {
+    @Environment(\.undoManager) private var undoManager
     @EnvironmentObject var store: Store
     @ObservedObject var ui: UIState
     @FocusState private var field: RecipientEditor.Field?
@@ -72,7 +73,7 @@ struct RecipientsStep: View {
                 performDelete(target, rows: rows)
             }
         } message: {
-            Text("この操作は取り消せません。")
+            Text("削除後は ⌘Z で戻せます。")
         }
         .background {
             Button("") { searchFocused = true }
@@ -102,17 +103,20 @@ struct RecipientsStep: View {
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Spacer()
                 Menu {
-                    Button("Macの連絡先から取り込む…") { ui.showContacts = true }
-                    Button("CSVファイルから取り込む…") { importCSV() }
-                    Divider()
-                    Button("CSVに書き出す (バックアップ)…") { exportCSV() }
+                    Button("テキスト・画像…", systemImage: "text.viewfinder") { ui.showPaste = true }
+                    Button("Macの連絡先…", systemImage: "person.crop.rectangle.stack") { ui.showContacts = true }
+                    Button("CSV…", systemImage: "tablecells") { importCSV() }
+                } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
+                Menu {
+                    Button("CSVに書き出す…", systemImage: "square.and.arrow.up") { exportCSV() }
                     Divider()
                     Button("住所録を空にする…") { clearAddressBook() }
                         .disabled(store.recipients.isEmpty)
                     Divider()
                     Button("住所録の保存場所…") { ui.showStorage = true }
                     Button("保存場所をFinderで表示") { store.revealInFinder() }
-                } label: { Label("取り込み", systemImage: "square.and.arrow.down") }
+                } label: { Label("住所録の管理", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }
+                .menuIndicator(.hidden).help("住所録の管理")
                 .fixedSize()
             }
             .buttonStyle(.borderless).padding(.horizontal, 16).padding(.top, 12)
@@ -150,7 +154,7 @@ struct RecipientsStep: View {
             .padding(12)
             Divider()
             HStack {
-                Text("宛先 \(rows.count)件").font(.callout.bold()).foregroundStyle(.secondary)
+                Text("宛先 \(rows.count)件 · 選択 \(ui.selection.count)件").font(.callout.bold()).foregroundStyle(.secondary)
                 Spacer()
                 Button("すべて選択") {
                     ui.selection = Set(rows.map(\.id))
@@ -315,7 +319,7 @@ struct RecipientsStep: View {
     private func performDelete(_ ids: Set<Recipient.ID>, rows: [Recipient]) {
         let nextSelection = nextSelectionAfterDeleting(ids, in: rows)
         field = nil
-        store.recipients.removeAll { ids.contains($0.id) }
+        guard store.deleteSafely(ids, undo: undoManager) else { return }
         if let nextSelection {
             ui.selection = [nextSelection]
         } else {
@@ -376,7 +380,7 @@ struct RecipientsStep: View {
         alert.addButton(withTitle: "キャンセル")
         alert.addButton(withTitle: "空にする")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
-        store.clearRecipients()
+        guard store.deleteSafely(Set(store.recipients.map(\.id)), undo: undoManager) else { return }
         ui.selection = []
         ui.pendingDeleteIDs = []
     }

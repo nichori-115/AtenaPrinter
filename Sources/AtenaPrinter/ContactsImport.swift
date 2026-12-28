@@ -90,6 +90,7 @@ enum ContactsImporter {
 
 /// Sheet: choose a group, search & check contacts to import.
 struct ContactsImportSheet: View {
+    @Environment(\.undoManager) private var undoManager
     @EnvironmentObject var store: Store
     @Binding var isPresented: Bool
     let onImport: (Recipient.ID) -> Void
@@ -220,7 +221,7 @@ struct ContactsImportSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(vm.importableCandidates.isEmpty ? "取り込む" : "\(vm.importableCandidates.count)件を取り込む") {
                     let new = vm.importableCandidates.map(\.recipient)
-                    store.recipients.append(contentsOf: new)
+                    guard store.appendSafely(new, undo: undoManager) else { return }
                     if let first = new.first { onImport(first.id) }
                     isPresented = false
                 }

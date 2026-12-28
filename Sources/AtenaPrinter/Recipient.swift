@@ -35,6 +35,8 @@ struct Recipient: Identifiable, Codable, Hashable {
     /// 連名: additional given names sharing the same surname.
     var renmei: [GivenName] = []
     var honorific = "様"
+    var sentYears: Set<Int>?
+    var receivedYears: Set<Int>?
     var selected = true
     /// 喪中 (nil = false; optional so older saved data still decodes)
     var mourning: Bool? = nil
@@ -53,8 +55,8 @@ struct Recipient: Identifiable, Codable, Hashable {
     }
     /// Short warning shown in the list when something needed for printing is missing.
     var problem: String? {
-        if lastName.isEmpty && firstName.isEmpty { return "名前なし" }
-        if address1.isEmpty { return "住所なし" }
+        if (lastName + firstName).allSatisfy(\.isWhitespace) { return "名前なし" }
+        if address1.allSatisfy(\.isWhitespace) { return "住所なし" }
         if postalCode.filter(\.isNumber).count != 7 { return "〒要確認" }
         return nil
     }
@@ -80,6 +82,8 @@ struct Recipient: Identifiable, Codable, Hashable {
     func duplicated() -> Recipient {
         var copy = self
         copy.id = UUID()
+        copy.sentYears = nil
+        copy.receivedYears = nil
         copy.renmei = renmei.map { GivenName($0.text) }
         return copy
     }
@@ -125,6 +129,26 @@ enum RecipientBatchAction: String, CaseIterable {
             case .markMourning: recipients[i].isMourning = true
             case .clearMourning: recipients[i].isMourning = false
             }
+        }
+    }
+}
+
+extension Array where Element == Recipient {
+    func preview(at index: Int) -> Recipient? {
+        isEmpty ? nil : self[Swift.min(Swift.max(index, 0), count - 1)]
+    }
+
+    func duplicates(comparedTo existing: [Recipient]) -> [Recipient] {
+        func key(_ row: Recipient) -> [String]? {
+            let fields = [row.displayName, row.address1, row.address2].map {
+                $0.filter { !$0.isWhitespace }
+            }
+            return fields[0].isEmpty || fields[1].isEmpty ? nil : fields
+        }
+        var seen = Set(existing.compactMap(key))
+        return filter { row in
+            guard let value = key(row) else { return false }
+            return !seen.insert(value).inserted
         }
     }
 }

@@ -413,3 +413,48 @@ final class Store: ObservableObject {
         }
     }
 }
+
+extension Store {
+    // Keep one pre-change snapshot beside this address book, never in the app bundle.
+    var recoveryURL: URL { fileURL.appendingPathExtension("previous.json") }
+
+    private func checkpoint() -> Bool {
+        guard accessState == .ready else { return false }
+        guard !recipients.isEmpty else { return true }
+        do {
+            try writeSnapshotNow()
+            try Data(contentsOf: fileURL).write(to: recoveryURL, options: .atomic)
+            return true
+        } catch {
+            NSAlert(error: error).runModal()
+            return false
+        }
+    }
+
+    func appendSafely(_ rows: [Recipient], undo: UndoManager?) -> Bool {
+        guard !rows.isEmpty, checkpoint() else { return false }
+        let ids = Set(rows.map(\.id))
+        recipients.append(contentsOf: rows)
+        undo?.registerUndo(withTarget: self) { [fileURL] store in
+            guard store.fileURL == fileURL, store.accessState == .ready else { return }
+            store.recipients.removeAll { ids.contains($0.id) }
+        }
+        return true
+    }
+
+    func deleteSafely(_ ids: Set<UUID>, undo: UndoManager?) -> Bool {
+        guard checkpoint() else { return false }
+        let removed = recipients.enumerated().filter { ids.contains($0.element.id) }
+        removeRecipients(ids)
+        undo?.registerUndo(withTarget: self) { [fileURL] store in
+            guard store.fileURL == fileURL, store.accessState == .ready else { return }
+            var rows = store.recipients
+            let existing = Set(rows.map(\.id))
+            for (index, row) in removed where !existing.contains(row.id) {
+                rows.insert(row, at: min(index, rows.count))
+            }
+            store.recipients = rows
+        }
+        return true
+    }
+}

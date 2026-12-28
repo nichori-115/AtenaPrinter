@@ -63,8 +63,8 @@ struct RecipientPreview: View {
                 Button { ui.zoom -= 0.25 } label: {
                     Label("縮小", systemImage: "minus.magnifyingglass")
                 }.disabled(ui.zoom <= 0.5)
-                Button("\(Int(ui.zoom * 100))%") { ui.zoom = 1 }
-                    .monospacedDigit().frame(width: 42).help("全体を表示")
+                Button("全体表示", systemImage: "arrow.up.left.and.arrow.down.right") { ui.zoom = 1 }
+                    .labelStyle(.titleAndIcon).help("画面に合わせる")
                 Button { ui.zoom += 0.25 } label: {
                     Label("拡大", systemImage: "plus.magnifyingglass")
                 }.disabled(ui.zoom >= 3)
