@@ -27,9 +27,9 @@ enum Step: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .recipients: "① 宛先"
-        case .sender: "② 差出人"
-        case .print: "③ 印刷"
+        case .recipients: "宛先"
+        case .sender: "差出人"
+        case .print: "印刷"
         }
     }
 }
@@ -37,7 +37,10 @@ enum Step: Int, CaseIterable, Identifiable {
 final class UIState: ObservableObject {
     @Published var step: Step = .recipients {
         didSet {
-            if step == .print { selectionOnly = false; grid = false; previewIndex = 0 }
+            guard step != oldValue else { return }
+            grid = false
+            if step == .print { selectionOnly = false }
+            if step == .recipients { selectCurrent() }
         }
     }
     @Published var selection: Set<Recipient.ID> = []
@@ -53,7 +56,10 @@ final class UIState: ObservableObject {
     @Published var csvImportFileName = ""
     @Published var csvImportText = ""
     @Published var showStorage = false
-    @Published var previewIndex = 0
+    /// The person on the postcard. Every tab shows the same one.
+    @Published var currentID: Recipient.ID?
+    /// Rows left in the address list by its filter and search.
+    @Published var visibleIDs: [Recipient.ID] = []
     @Published var editingSenderID: UUID?
     @Published var pendingDeleteIDs: Set<Recipient.ID> = []
 
@@ -61,7 +67,41 @@ final class UIState: ObservableObject {
         filter = .all
         search = ""
         selection = [id]
+        currentID = id
         showsEditor = true
+    }
+
+    /// Keeps the selection and the postcard on people the list still shows.
+    func listChanged(_ ids: [Recipient.ID]) {
+        visibleIDs = ids
+        let remaining = selection.intersection(ids)
+        if remaining.isEmpty, let first = ids.first {
+            selection = [first]
+        } else if remaining != selection {
+            selection = remaining
+        }
+        selectionChanged()
+    }
+
+    func selectionChanged() {
+        if let currentID, selection.contains(currentID) { return }
+        currentID = visibleIDs.first(where: selection.contains)
+    }
+
+    /// Back in the address list, select the person last shown in another tab.
+    private func selectCurrent() {
+        guard let currentID, !selection.contains(currentID) else { return }
+        selection = [currentID]
+        if !visibleIDs.contains(currentID) { filter = .all; search = "" }
+    }
+
+    @MainActor func printTargets(in store: Store) -> [Recipient] {
+        selectionOnly ? store.printTargets.filter { selection.contains($0.id) } : store.printTargets
+    }
+
+    @MainActor func current(in store: Store) -> Recipient? {
+        store.recipients.first { $0.id == currentID }
+            ?? (step == .print ? printTargets(in: store).first : store.recipients.first)
     }
 }
 
@@ -75,19 +115,27 @@ struct ContentView: View {
         Group {
             switch store.accessState {
             case .ready:
-                Group {
-                    switch ui.step {
-                    case .recipients: RecipientsStep(ui: ui)
-                    case .sender: SenderStep(ui: ui)
-                    case .print: PrintStep(ui: ui)
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        Picker("", selection: $ui.step) {
-                            ForEach(Step.allCases) { Text($0.title).tag($0) }
+                HStack(spacing: 0) {
+                    Group {
+                        switch ui.step {
+                        case .recipients: RecipientsStep(ui: ui)
+                        case .sender: SenderStep(ui: ui)
+                        case .print: PrintStep(ui: ui)
                         }
-                        .pickerStyle(.segmented).frame(width: 340)
+                    }
+                    .frame(width: 600)
+                    .frame(maxHeight: .infinity)
+                    Divider()
+                    // One pane outside the tabs, so the postcard never moves between them.
+                    PostcardPane(ui: ui)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(PreviewPaperBackground())
+                }
+                .toolbar { StepTabs(step: $ui.step) }
+                .onChange(of: ui.step) {
+                    // Open the pattern this person's card uses, so the card itself stays the same.
+                    if ui.step == .sender, let person = ui.current(in: store) {
+                        ui.editingSenderID = store.sender(for: person).id
                     }
                 }
                 .sheet(isPresented: $ui.showPaste) {
@@ -120,7 +168,31 @@ struct ContentView: View {
     }
 }
 
-// MARK: - ① 宛先
+/// The segmented control has its own background; hide the glass the toolbar adds behind it.
+struct StepTabs: ToolbarContent {
+    @Binding var step: Step
+
+    var body: some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .principal) { picker }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { picker }
+        }
+        #else
+        ToolbarItem(placement: .principal) { picker }
+        #endif
+    }
+
+    private var picker: some View {
+        Picker("画面", selection: $step) {
+            ForEach(Step.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden().frame(width: 340)
+    }
+}
+
+// MARK: - 宛先
 
 struct RecipientEditor: View {
     enum Field: Hashable {
@@ -199,7 +271,7 @@ struct RecipientEditor: View {
     }
 }
 
-// MARK: - ② 差出人
+// MARK: - 差出人
 
 struct SenderStep: View {
     @EnvironmentObject var store: Store
@@ -209,83 +281,68 @@ struct SenderStep: View {
 
     var body: some View {
         let sender = store.senderBinding(editingID)
-        HStack(alignment: .top, spacing: 24) {
-            Form {
-                Section {
-                    Picker("パターン", selection: Binding(get: { editingID }, set: { ui.editingSenderID = $0 })) {
-                        ForEach(store.senders) { s in
-                            Text("\(s.label.isEmpty ? "名前なし" : s.label) · \(store.recipients.filter { store.sender(for: $0).id == s.id }.count)件").tag(Optional(s.id))
-                        }
+        Form {
+            Section {
+                Picker("パターン", selection: Binding(get: { editingID }, set: { ui.editingSenderID = $0 })) {
+                    ForEach(store.senders) { s in
+                        Text("\(s.label.isEmpty ? "名前なし" : s.label) · \(store.recipients.filter { store.sender(for: $0).id == s.id }.count)件").tag(Optional(s.id))
                     }
-                    .pickerStyle(.menu)
-                    HStack {
-                        Button { addPattern() } label: { Label("複製", systemImage: "doc.on.doc") }
-                        Spacer()
-                        if editingID == store.defaultSenderID {
-                            Label("いつもの差出人", systemImage: "star.fill").foregroundStyle(.orange).font(.callout)
-                        } else {
-                            Button("いつもの差出人にする") { store.defaultSenderID = editingID }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                } header: { Text("差出人のパターン") } footer: {
-                    Text("指定のない宛先には「いつもの差出人」を使います。")
-                        .font(.caption)
                 }
+                .pickerStyle(.menu)
+                HStack {
+                    Button { addPattern() } label: { Label("複製", systemImage: "doc.on.doc") }
+                    Spacer()
+                    if editingID == store.defaultSenderID {
+                        Label("いつもの差出人", systemImage: "star.fill").foregroundStyle(.orange).font(.callout)
+                    } else {
+                        Button("いつもの差出人にする") { store.defaultSenderID = editingID }
+                    }
+                }
+                .buttonStyle(.borderless)
+            } header: { Text("差出人のパターン") } footer: {
+                Text("指定のない宛先には「いつもの差出人」を使います。")
+                    .font(.caption)
+            }
 
-                Section {
-                    TextField("パターン名", text: sender.label, prompt: Text("家族"))
-                    Toggle("あて名面に差出人を印刷する", isOn: sender.enabled)
-                } footer: {
-                    Text("裏面に印刷する場合はオフ。").font(.caption)
-                }
-                if sender.wrappedValue.enabled {
-                    Section("お名前") {
-                        TextField("姓", text: sender.lastName, prompt: Text("田中"))
-                        ForEach(Array(sender.wrappedValue.givenNames.enumerated()), id: \.element.id) { j, name in
-                            HStack {
-                                TextField(j == 0 ? "名" : "連名 \(j)", text: sender.givenNames[textFor: name.id],
-                                          prompt: Text(j == 0 ? "誠" : "名のみ（別姓は「佐藤 花子」）"))
-                                if j > 0 {
-                                    Button { sender.wrappedValue.givenNames.removeAll { $0.id == name.id } } label: { Image(systemName: "minus.circle.fill") }
-                                        .buttonStyle(.borderless).foregroundStyle(.secondary)
-                                }
+            Section {
+                TextField("パターン名", text: sender.label, prompt: Text("家族"))
+                Toggle("あて名面に差出人を印刷する", isOn: sender.enabled)
+            } footer: {
+                Text("裏面に印刷する場合はオフ。").font(.caption)
+            }
+            if sender.wrappedValue.enabled {
+                Section("お名前") {
+                    TextField("姓", text: sender.lastName, prompt: Text("田中"))
+                    ForEach(Array(sender.wrappedValue.givenNames.enumerated()), id: \.element.id) { j, name in
+                        HStack {
+                            TextField(j == 0 ? "名" : "連名 \(j)", text: sender.givenNames[textFor: name.id],
+                                      prompt: Text(j == 0 ? "誠" : "名のみ（別姓は「佐藤 花子」）"))
+                            if j > 0 {
+                                Button { sender.wrappedValue.givenNames.removeAll { $0.id == name.id } } label: { Image(systemName: "minus.circle.fill") }
+                                    .buttonStyle(.borderless).foregroundStyle(.secondary)
                             }
                         }
-                        .id(sender.wrappedValue.id)
-                        if sender.wrappedValue.givenNames.count < 6 {
-                            Button { sender.wrappedValue.givenNames.append(GivenName()) } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
-                                .buttonStyle(.borderless)
-                        }
                     }
-                    Section("ご住所") {
-                        ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
-                            .id(editingID)
-                        TextField("住所", text: sender.address1)
-                        TextField("建物名・部屋番号", text: sender.address2)
+                    .id(sender.wrappedValue.id)
+                    if sender.wrappedValue.givenNames.count < 6 {
+                        Button { sender.wrappedValue.givenNames.append(GivenName()) } label: { Label("家族を連名で追加", systemImage: "person.badge.plus") }
+                            .buttonStyle(.borderless)
                     }
                 }
-                if store.senders.count > 1 {
-                    Section {
-                        Button("このパターンを削除", role: .destructive) { deletePattern() }.buttonStyle(.borderless)
-                    }
+                Section("ご住所") {
+                    ZipAddressFields(postalCode: sender.postalCode, address: sender.address1)
+                        .id(editingID)
+                    TextField("住所", text: sender.address1)
+                    TextField("建物名・部屋番号", text: sender.address2)
                 }
             }
-            .formStyle(.grouped)
-            .frame(width: 420)
-
-            VStack {
-                PostcardView(recipient: store.recipients.first(where: { ui.selection.contains($0.id) }) ?? store.recipients.first ?? .sample,
-                             sender: sender.wrappedValue, settings: store.settings)
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                    .frame(maxWidth: 380)
-                let users = store.recipients.filter { store.sender(for: $0).id == editingID }.count
-                Text("このパターンを使う宛先: \(users)件").font(.caption).foregroundStyle(.secondary)
+            if store.senders.count > 1 {
+                Section {
+                    Button("このパターンを削除", role: .destructive) { deletePattern() }.buttonStyle(.borderless)
+                }
             }
-            .padding(.top, 20)
-            Spacer(minLength: 0)
         }
-        .padding()
+        .formStyle(.grouped)
     }
 
     private func addPattern() {
@@ -312,7 +369,7 @@ struct SenderStep: View {
     }
 }
 
-// MARK: - ③ 印刷
+// MARK: - 印刷
 
 struct PrintStep: View {
     @EnvironmentObject var store: Store
@@ -321,138 +378,113 @@ struct PrintStep: View {
     var body: some View {
         let all = store.printTargets
         let selected = all.filter { ui.selection.contains($0.id) }
-        let targets = ui.selectionOnly ? selected : all
-        let current = targets.preview(at: ui.previewIndex)
+        let targets = ui.printTargets(in: store)
+        // Only a card that will really be sent can be test printed.
+        let current = ui.current(in: store).flatMap { person in targets.first { $0.id == person.id } }
         let mourning = store.recipients.filter(\.isMourning).count
         let off = store.recipients.filter { !$0.selected && !$0.isMourning }.count
         let problems = targets.filter { $0.problem != nil }
         let cramped = targets.filter { $0.problem == nil && Postcard.addressWarning($0, settings: store.settings) != nil }
         let duplicates = targets.duplicates(comparedTo: [])
-        HStack(alignment: .top, spacing: 24) {
-            Form {
-                Section {
-                    Picker("印刷対象", selection: $ui.selectionOnly) {
-                        Text("送る全員 · \(all.count)枚").tag(false)
-                        Text("選択中 · \(selected.count)枚").tag(true)
-                    }.pickerStyle(.segmented).onChange(of: ui.selectionOnly) { ui.previewIndex = 0 }
-                    if mourning + off > 0 {
-                        Text("対象外　喪中 \(mourning)件・送らない \(off)件").font(.callout).foregroundStyle(.secondary)
-                    }
-                    review("入力不備", problems)
-                    review("住所の縮小", cramped)
-                    review("重複候補", duplicates)
+        Form {
+            Section {
+                Picker("印刷対象", selection: $ui.selectionOnly) {
+                    Text("送る全員 · \(all.count)枚").tag(false)
+                    Text("選択中 · \(selected.count)枚").tag(true)
+                }.pickerStyle(.segmented).onChange(of: ui.selectionOnly) {
+                    if current == nil, let first = targets.first { ui.currentID = first.id }
                 }
+                if mourning + off > 0 {
+                    Text("対象外　喪中 \(mourning)件・送らない \(off)件").font(.callout).foregroundStyle(.secondary)
+                }
+                review("入力不備", problems)
+                review("住所の縮小", cramped)
+                review("重複候補", duplicates)
+            }
 
-                Section {
-                    StepRow(n: 1, title: "普通紙で試し刷り",
-                            detail: "表示中の1枚をはがきに重ねて確認。") {
-                        Button("試し刷り", systemImage: "printer") {
-                            if let f = current { Printer.print([f], senderFor: store.sender(for:), settings: store.settings) }
-                        }.disabled(targets.isEmpty || ui.grid)
+            Section {
+                StepRow(n: 1, title: "普通紙で試し刷り",
+                        detail: "表示中の1枚をはがきに重ねて確認。") {
+                    Button("試し刷り", systemImage: "printer") {
+                        if let f = current { Printer.print([f], senderFor: store.sender(for:), settings: store.settings) }
+                    }.disabled(current == nil || ui.grid)
+                }
+                StepRow(n: 2, title: "ずれていたら補正", detail: "印字を動かす方向を選びます。") {
+                    if store.settings.offsetX != 0 || store.settings.offsetY != 0 {
+                        Button("0に戻す") {
+                            store.settings.offsetX = 0
+                            store.settings.offsetY = 0
+                        }
+                        .buttonStyle(.borderless)
                     }
-                    StepRow(n: 2, title: "ずれていたら補正", detail: "印字を動かす方向を選びます。") {
-                        if store.settings.offsetX != 0 || store.settings.offsetY != 0 {
-                            Button("0に戻す") {
-                                store.settings.offsetX = 0
-                                store.settings.offsetY = 0
-                            }
-                            .buttonStyle(.borderless)
+                }
+                HStack {
+                    offset("横", $store.settings.offsetX, "left", "right")
+                    Spacer()
+                    offset("縦", $store.settings.offsetY, "up", "down")
+                }
+                PrinterCorrections(settings: $store.settings)
+                StepRow(n: 3, title: "はがきをセットして本番印刷",
+                        detail: "中央にセット・はがき・片面・100%・フチなしオフ") {
+                    Button("\(targets.count)枚を印刷") {
+                        guard confirm(problems.count, duplicates.count) else { return }
+                        Printer.print(targets, senderFor: store.sender(for:), settings: store.settings)
+                    }
+                        .buttonStyle(.borderedProminent).disabled(targets.isEmpty)
+                }
+                Label("用紙や給紙で位置が変わります。先に試し刷りを。", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            } header: { Text("印刷の手順") }
+
+            Section {
+                Button { Printer.exportPDF(targets, senderFor: store.sender(for:), settings: store.settings) } label: {
+                    Label("PDFで保存（コンビニ印刷・確認用）", systemImage: "doc.richtext")
+                }.disabled(targets.isEmpty)
+            }
+
+            Section {
+                DisclosureGroup("文字と配置の設定") {
+                    let fonts = PrintSettings.availableFonts()
+                    Picker("書体", selection: $store.settings.fontName) {
+                        ForEach(fonts) { font in
+                            Text(font.label).tag(font.id)
+                        }
+                        if !fonts.contains(where: { $0.id == store.settings.fontName }) {
+                            Text(store.settings.fontName).tag(store.settings.fontName)
                         }
                     }
+                    Picker("住所の数字", selection: $store.settings.addressDigits) {
+                        Text("漢数字").tag(AddressDigitStyle.kanji)
+                        Text("算用数字（縦中横）").tag(AddressDigitStyle.tatechuyoko)
+                    }
+                    Picker("連名の名の揃え方", selection: $store.settings.nameAlign) {
+                        Text("頭揃え").tag(NameAlign.top)
+                        Text("均等割付").tag(NameAlign.justify)
+                    }
+                    Picker("1文字の名", selection: $store.settings.singleCharPosition) {
+                        Text("上に詰める").tag(SingleCharPosition.top)
+                        Text("真ん中").tag(SingleCharPosition.center)
+                    }
+                    Toggle("連名4人以上は「ご家族様」にまとめる", isOn: $store.settings.familyAbbreviation)
+                    Toggle("差出人4人以上は「家族一同」にまとめる", isOn: $store.settings.senderFamilyAbbreviation)
+                    Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
+                    ZipDataSettingRow()
                     HStack {
-                        offset("横", $store.settings.offsetX, "left", "right")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("住所録の保存場所")
+                            Text(store.locationShortLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        offset("縦", $store.settings.offsetY, "up", "down")
-                    }
-                    PrinterCorrections(settings: $store.settings)
-                    StepRow(n: 3, title: "はがきをセットして本番印刷",
-                            detail: "中央にセット・はがき・片面・100%・フチなしオフ") {
-                        Button("\(targets.count)枚を印刷") {
-                            guard confirm(problems.count, duplicates.count) else { return }
-                            Printer.print(targets, senderFor: store.sender(for:), settings: store.settings)
-                        }
-                            .buttonStyle(.borderedProminent).disabled(targets.isEmpty)
-                    }
-                    Label("用紙や給紙で位置が変わります。先に試し刷りを。", systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
-                } header: { Text("印刷の手順") }
-
-                Section {
-                    Button { Printer.exportPDF(targets, senderFor: store.sender(for:), settings: store.settings) } label: {
-                        Label("PDFで保存（コンビニ印刷・確認用）", systemImage: "doc.richtext")
-                    }.disabled(targets.isEmpty)
-                }
-
-                Section {
-                    DisclosureGroup("文字と配置の設定") {
-                        let fonts = PrintSettings.availableFonts()
-                        Picker("書体", selection: $store.settings.fontName) {
-                            ForEach(fonts) { font in
-                                Text(font.label).tag(font.id)
-                            }
-                            if !fonts.contains(where: { $0.id == store.settings.fontName }) {
-                                Text(store.settings.fontName).tag(store.settings.fontName)
-                            }
-                        }
-                        Picker("住所の数字", selection: $store.settings.addressDigits) {
-                            Text("漢数字").tag(AddressDigitStyle.kanji)
-                            Text("算用数字（縦中横）").tag(AddressDigitStyle.tatechuyoko)
-                        }
-                        Picker("連名の名の揃え方", selection: $store.settings.nameAlign) {
-                            Text("頭揃え").tag(NameAlign.top)
-                            Text("均等割付").tag(NameAlign.justify)
-                        }
-                        Picker("1文字の名", selection: $store.settings.singleCharPosition) {
-                            Text("上に詰める").tag(SingleCharPosition.top)
-                            Text("真ん中").tag(SingleCharPosition.center)
-                        }
-                        Toggle("連名4人以上は「ご家族様」にまとめる", isOn: $store.settings.familyAbbreviation)
-                        Toggle("差出人4人以上は「家族一同」にまとめる", isOn: $store.settings.senderFamilyAbbreviation)
-                        Toggle("プレビューに郵便番号枠を表示", isOn: $store.settings.showGuides)
-                        ZipDataSettingRow()
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("住所録の保存場所")
-                                Text(store.locationShortLabel)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("設定…") { ui.showStorage = true }
-                        }
+                        Button("設定…") { ui.showStorage = true }
                     }
                 }
             }
-            .formStyle(.grouped)
-            .frame(width: 420)
-
-            VStack(spacing: 10) {
-                if targets.isEmpty {
-                    Text("印刷する宛先がありません").foregroundStyle(.secondary).frame(maxHeight: .infinity)
-                } else {
-                    let i = min(ui.previewIndex, targets.count - 1)
-                    if ui.grid {
-                        PrintGrid(targets: targets, ui: ui)
-                    } else {
-                        PostcardView(recipient: targets[i], sender: store.sender(for: targets[i]), settings: store.settings)
-                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                            .frame(maxWidth: 380)
-                        HStack {
-                            Button("前の宛先", systemImage: "chevron.left") { ui.previewIndex = max(0, i - 1) }.labelStyle(.iconOnly)
-                                .disabled(i == 0).keyboardShortcut(.leftArrow, modifiers: .command)
-                            Text("\(i + 1) / \(targets.count)  \(targets[i].displayName)").monospacedDigit().frame(minWidth: 180)
-                            Button("次の宛先", systemImage: "chevron.right") { ui.previewIndex = min(targets.count - 1, i + 1) }.labelStyle(.iconOnly)
-                                .disabled(i >= targets.count - 1).keyboardShortcut(.rightArrow, modifiers: .command)
-                        }
-                    }
-                    Button(ui.grid ? "1枚表示" : "一覧", systemImage: ui.grid ? "rectangle.portrait" : "square.grid.2x2") { ui.grid.toggle() }
-                }
-            }
-            .padding(.top, 20)
-            Spacer(minLength: 0)
         }
-        .padding()
+        .formStyle(.grouped)
     }
+
     @ViewBuilder private func review(_ title: String, _ rows: [Recipient]) -> some View {
         if !rows.isEmpty {
             Menu {

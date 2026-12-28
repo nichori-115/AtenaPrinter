@@ -134,8 +134,16 @@ enum RecipientBatchAction: String, CaseIterable {
 }
 
 extension Array where Element == Recipient {
-    func preview(at index: Int) -> Recipient? {
-        isEmpty ? nil : self[Swift.min(Swift.max(index, 0), count - 1)]
+    /// The next (+1) or previous (-1) card. A person outside this list, such as someone not being
+    /// sent a card, steps to the nearest listed person in address-book order.
+    func neighbor(of id: Recipient.ID, step: Int, in book: [Recipient]) -> Recipient? {
+        if let index = firstIndex(where: { $0.id == id }) {
+            return indices.contains(index + step) ? self[index + step] : nil
+        }
+        guard let place = book.firstIndex(where: { $0.id == id }) else { return first }
+        let side = step > 0 ? book[(place + 1)...] : book[..<place]
+        let ids = Set(side.map(\.id))
+        return step > 0 ? first { ids.contains($0.id) } : last { ids.contains($0.id) }
     }
 
     func duplicates(comparedTo existing: [Recipient]) -> [Recipient] {

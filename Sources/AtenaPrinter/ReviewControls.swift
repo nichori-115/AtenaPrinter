@@ -11,7 +11,7 @@ struct PrintGrid: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 16) {
                 ForEach(Array(targets.enumerated()), id: \.element.id) { index, person in
                     Button {
-                        ui.previewIndex = index
+                        ui.currentID = person.id
                         ui.grid = false
                     } label: {
                         VStack {

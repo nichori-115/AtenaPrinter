@@ -14,54 +14,34 @@ struct RecipientsStep: View {
         let rows = ui.filter.rows(in: store.recipients, search: ui.search, editing: editing)
         let ids = rows.map(\.id)
         let selected = rows.filter { ui.selection.contains($0.id) }
-        HSplitView {
+        HStack(spacing: 0) {
             sidebar(rows: rows)
-                .frame(minWidth: 250, idealWidth: 270, maxWidth: 310)
+                .frame(maxWidth: .infinity)
                 .background(.regularMaterial)
 
-            Group {
-                if store.recipients.isEmpty {
-                    EmptyRecipients(ui: ui)
-                } else if let recipient = selected.first, let index = ids.firstIndex(of: recipient.id) {
-                    RecipientPreview(ui: ui, recipient: recipient, ids: ids, index: index)
-                } else if rows.isEmpty {
-                    ContentUnavailableView {
-                        Label("該当する宛先がありません", systemImage: "magnifyingglass")
-                    } actions: {
-                        Button("絞り込みを解除") { ui.search = ""; ui.filter = .all }
+            if ui.showsEditor {
+                Divider()
+                Group {
+                    if selected.count == 1, let recipient = selected.first {
+                        RecipientEditor(recipient: store.binding(recipient.id, \.self), field: $field, senders: store.senders,
+                                        defaultSender: store.defaultSender) {
+                            requestDelete([recipient.id], rows: rows)
+                        }
+                        .onSubmit { field = nil }
+                        .id(recipient.id)
+                    } else if !selected.isEmpty {
+                        BatchEditor(selection: selected) {
+                            requestDelete(Set(selected.map(\.id)), rows: rows)
+                        }
+                    } else {
+                        Color.clear
                     }
-                } else {
-                    ContentUnavailableView("宛先を選択", systemImage: "person.crop.rectangle")
                 }
-            }
-            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-            .background(PreviewPaperBackground())
-
-            if ui.showsEditor, let recipient = selected.first {
-                if selected.count == 1 {
-                    RecipientEditor(recipient: store.binding(recipient.id, \.self), field: $field, senders: store.senders,
-                                    defaultSender: store.defaultSender) {
-                        requestDelete([recipient.id], rows: rows)
-                    }
-                    .onSubmit { field = nil }
-                    .id(recipient.id)
-                    .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
-                } else {
-                    BatchEditor(selection: selected) {
-                        requestDelete(Set(selected.map(\.id)), rows: rows)
-                    }
-                    .frame(minWidth: 310, idealWidth: 330, maxWidth: 360)
-                }
+                .frame(width: 330)
             }
         }
-        .onChange(of: ids, initial: true) {
-            let remaining = ui.selection.intersection(ids)
-            if remaining.isEmpty, let first = ids.first {
-                ui.selection = [first]
-            } else if remaining != ui.selection {
-                ui.selection = remaining
-            }
-        }
+        .onChange(of: ids, initial: true) { ui.listChanged(ids) }
+        .onChange(of: ui.selection) { ui.selectionChanged() }
         .alert(deleteAlertTitle, isPresented: Binding(
             get: { !ui.pendingDeleteIDs.isEmpty },
             set: { if !$0 { ui.pendingDeleteIDs = [] } }
