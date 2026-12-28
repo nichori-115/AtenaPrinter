@@ -15,6 +15,34 @@ enum Postcard {
     static let senderZipTop: CGFloat = 122.5, senderZipW: CGFloat = 4, senderZipH: CGFloat = 6.5
     static let senderBottom = senderZipTop - 2.5
 
+    // Printed parts of the 2027 年賀はがき address side, read from Japan Post's 別紙2 illustration
+    // (無地・インクジェット紙, about 8.7 px per mm). Estimates, not guaranteed product dimensions.
+    // The bottom band holds the sender postal boxes, the FSC mark and notice text, and the lottery number.
+    static let printedBandTop: CGFloat = 122.5
+    static let printedAreas: [CGRect] = [
+        CGRect(x: 7, y: 7.5, width: 23.5, height: 26),      // 料額印面 and the NIPPON line
+        CGRect(x: 11.5, y: 33.5, width: 14.5, height: 23),  // 消印の図柄
+        CGRect(x: 0, y: printedBandTop, width: widthMM, height: heightMM - printedBandTop)
+    ]
+    /// Ink kept this far from the printed areas.
+    static let printedAreaClearance: CGFloat = 1
+    static let recipientAddressTop: CGFloat = 26
+    static var recipientAddressBottom: CGFloat { printedBandTop - printedAreaClearance }
+    static let recipientAddressX: CGFloat = 89.2
+
+    /// The recipient address, fitted between the postal-code boxes and the printed band at the bottom.
+    static func recipientAddressPlacement(_ recipient: Recipient, settings: PrintSettings) -> Vertical.AddressPlacement {
+        Vertical.recipientAddress(Vertical.tokenizeAddress(recipient.address1, digits: settings.addressDigits),
+                                  building: Vertical.tokenizeAddress(recipient.address2, digits: settings.addressDigits),
+                                  x: Postcard.recipientAddressX, top: Postcard.recipientAddressTop,
+                                  bottom: Postcard.recipientAddressBottom)
+    }
+
+    /// A short note when the address only fits below the usual minimum size.
+    static func addressWarning(_ recipient: Recipient, settings: PrintSettings) -> String? {
+        recipientAddressPlacement(recipient, settings: settings).isCramped ? "住所が長く文字が小さめ" : nil
+    }
+
     // Three or more names use the postal-code span, so the address stays nearer that span.
     static func senderShift(for nameCount: Int) -> CGFloat { nameCount >= 3 ? 1.5 : 0 }
 }
@@ -58,8 +86,12 @@ struct PostcardView: View {
             ctx.stroke(Path(CGRect(x: x * s, y: Postcard.senderZipTop * s, width: Postcard.senderZipW * s, height: Postcard.senderZipH * s)),
                        with: .color(red), style: StrokeStyle(lineWidth: 0.2 * s, dash: [0.8 * s, 0.4 * s]))
         }
-        // stamp area
-        ctx.stroke(Path(CGRect(x: 8 * s, y: 8 * s, width: 22 * s, height: 26 * s)), with: .color(red.opacity(0.5)), lineWidth: 0.6)
+        // Printed stamp, postmark and lottery band of a 年賀はがき: shown only on screen, never printed.
+        for area in Postcard.printedAreas {
+            let rect = CGRect(x: area.minX * s, y: area.minY * s, width: area.width * s, height: area.height * s)
+            ctx.fill(Path(rect), with: .color(red.opacity(0.06)))
+            ctx.stroke(Path(rect), with: .color(red.opacity(0.4)), style: StrokeStyle(lineWidth: 0.6, dash: [2, 2]))
+        }
     }
 
     // MARK: postal code
@@ -80,39 +112,15 @@ struct PostcardView: View {
         drawZip(ctx, recipient.postalCode, boxes: Postcard.zipBoxesX, top: Postcard.zipTop,
                 w: Postcard.zipW, h: Postcard.zipH, fontMM: 6.5, s)
 
-        let address = Vertical.tokenizeAddress(recipient.address1, digits: settings.addressDigits)
-        let building = Vertical.tokenizeAddress(recipient.address2, digits: settings.addressDigits)
-        let top: CGFloat = 26, bottom: CGFloat = 128, x: CGFloat = 89.2
-        let planned = Vertical.addressColumns(address, building: building, maxPerColumn: 18,
-                                              singleColumnLimit: (bottom - top) / 3)
-        let columns = planned.columns
-        let lengths = columns.map(Vertical.tokenUnits)
-        let second = lengths.count > 1 ? lengths[1] : 0
-        let longest = max(lengths[0], second + 1.5)
-        let size = max(3, min(5.2, (bottom - top) / longest))
-        let step = max(size * 1.28, 6.2)
-        let fits = max(lengths[0] * 1.05, second * 1.05 + 1.5) * size <= bottom - top
-        let pitch = fits ? size * 1.05 : size
-        for (i, column) in columns.enumerated() {
-            let y = i == 0 ? top : top + 1.5 * size
-            Vertical.drawTokens(ctx, column, x: (x - CGFloat(i) * step) * s, top: y * s,
-                                fontSize: size * s, pitch: pitch * s, fontName: font)
-        }
-        var addressColumns = columns.count
-        if planned.separateBuilding {
-            let earliest = top + size * 2.5
-            let units = Vertical.tokenUnits(building)
-            let f = max(2.8, min(size, 4.6, (bottom - earliest) / units))
-            let p = units * f * 1.04 <= bottom - earliest ? f * 1.04 : f
-            let y = max(earliest, min(bottom, top + lengths[0] * pitch) - units * p)
-            Vertical.drawTokens(ctx, building, x: (x - CGFloat(columns.count) * step) * s, top: y * s,
-                                fontSize: f * s, pitch: p * s, fontName: font)
-            addressColumns += 1
+        let placement = Postcard.recipientAddressPlacement(recipient, settings: settings)
+        for column in placement.columns {
+            Vertical.drawTokens(ctx, column.tokens, x: column.x * s, top: column.top * s,
+                                fontSize: column.fontSize * s, pitch: column.pitch * s, fontName: font)
         }
 
         let block = NameBlock(lastName: recipient.lastName, given: recipient.givenNames,
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
-        let addressLeft = x - CGFloat(addressColumns - 1) * step - size / 2
+        let addressLeft = placement.left
         let personal = recipient.honorific != "御中" && !recipient.givenNames.isEmpty
         let shiftRight = personal && block.count <= 2
         let centerX: CGFloat = shiftRight ? min(58, addressLeft - 10) : 50

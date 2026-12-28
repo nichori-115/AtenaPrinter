@@ -135,6 +135,67 @@ enum Vertical {
         return (columns, false)
     }
 
+    /// Where the recipient address is drawn, in millimetres. Worked out before drawing so the checks can test it.
+    struct AddressPlacement: Equatable {
+        struct Column: Equatable {
+            var tokens: [Token]
+            var x: CGFloat
+            var top: CGFloat
+            var fontSize: CGFloat
+            var pitch: CGFloat
+            var bottom: CGFloat { top + pitch * Vertical.tokenUnits(tokens) }
+        }
+        var columns: [Column]
+        /// Font size and column spacing of the street-address columns.
+        var fontSize: CGFloat
+        var step: CGFloat
+        /// True when the address only fits below the sizes the layout normally keeps to.
+        var isCramped: Bool
+        /// Left edge used to keep the names clear of the address.
+        var left: CGFloat {
+            (columns.map(\.x).min() ?? 0) - fontSize / 2
+        }
+    }
+
+    static let addressMaxFont: CGFloat = 5.2
+    /// Below these sizes the preview warns. The address still shrinks further rather than cross the printed areas.
+    static let addressComfortFont: CGFloat = 3.0
+    static let buildingComfortFont: CGFloat = 2.8
+
+    /// Fits the recipient address between `top` and `bottom`: at most two street-address columns,
+    /// broken at the start of the 番地 or after 都道府県・市区町村 as `splitAddress` prefers,
+    /// with the building in the second column. Only when that does not fit is the text made smaller,
+    /// and every column ends at or above `bottom`.
+    static func recipientAddress(_ address: [Token], building: [Token], x: CGFloat,
+                                 top: CGFloat, bottom: CGFloat) -> AddressPlacement {
+        let room = bottom - top
+        let planned = addressColumns(address, building: building, maxPerColumn: 18, singleColumnLimit: room / 3)
+        let lengths = planned.columns.map(tokenUnits)
+        let first = lengths.first ?? 0
+        let second = lengths.count > 1 ? lengths[1] : 0
+        let longest = max(first, second + 1.5, 1)
+        let size = min(addressMaxFont, room / longest)
+        let step = max(size * 1.28, 6.2)
+        let fits = max(first * 1.05, second * 1.05 + 1.5) * size <= room
+        let pitch = fits ? size * 1.05 : size
+        var columns = planned.columns.enumerated().map { i, tokens in
+            AddressPlacement.Column(tokens: tokens, x: x - CGFloat(i) * step,
+                                    top: i == 0 ? top : top + 1.5 * size, fontSize: size, pitch: pitch)
+        }
+        var cramped = size < addressComfortFont
+        if planned.separateBuilding {
+            let earliest = top + size * 2.5
+            let units = max(1, tokenUnits(building))
+            let f = min(size, 4.6, (bottom - earliest) / units)
+            let p = units * f * 1.04 <= bottom - earliest ? f * 1.04 : f
+            let y = max(earliest, min(bottom, top + first * pitch) - units * p)
+            columns.append(AddressPlacement.Column(tokens: building, x: x - CGFloat(columns.count) * step,
+                                                   top: y, fontSize: f, pitch: p))
+            cramped = cramped || f < buildingComfortFont
+        }
+        return AddressPlacement(columns: columns, fontSize: size, step: step, isCramped: cramped)
+    }
+
     static func resolveFont(_ name: String, size: CGFloat) -> CTFont {
         let installed = PrintSettings.installedFontNames()
         let mappedName = PrintSettings.preferredFontName(name, installed: installed)

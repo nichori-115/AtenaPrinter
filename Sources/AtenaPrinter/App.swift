@@ -302,6 +302,9 @@ struct PrintStep: View {
         let mourning = store.recipients.filter(\.isMourning).count
         let off = store.recipients.filter { !$0.selected && !$0.isMourning }.count
         let problems = targets.filter { $0.problem != nil }.count
+        let crampedAddresses = targets.filter {
+            $0.problem == nil && Postcard.addressWarning($0, settings: store.settings) != nil
+        }.count
         HStack(alignment: .top, spacing: 24) {
             Form {
                 Section {
@@ -321,6 +324,11 @@ struct PrintStep: View {
                             }
                             .buttonStyle(.borderless)
                         }
+                    }
+                    if crampedAddresses > 0 {
+                        Label("住所が長く、文字を小さくして印刷する宛先が \(crampedAddresses)件 あります",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange).font(.callout)
                     }
                 }
 
