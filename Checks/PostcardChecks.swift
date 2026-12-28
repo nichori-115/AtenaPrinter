@@ -68,6 +68,68 @@ enum PostcardChecks {
         let packed = Vertical.addressColumns(overflow, building: building, maxPerColumn: 18, singleColumnLimit: 34)
         precondition(!packed.separateBuilding && packed.columns.count == 2)
         precondition(packed.columns[1].suffix(building.count) == building[...])
+        try checkAddressFit()
+    }
+
+    // Made-up addresses, longer than most, that used to run past the old 128 mm bottom.
+    static let longMadeUpAddress = "架空都西見本郡架の空町大字見本字三見本架空1-2-3"
+    static let longMadeUpBuilding = "グランドメゾン日の出ガーデンテラス東棟1203号室"
+
+    static func checkAddressFit() throws {
+        let bottom = Postcard.recipientAddressBottom
+        precondition(bottom <= Postcard.printedBandTop - 1, "Address bottom must stay 1 mm above the printed band")
+        func place(_ address: String, _ building: String) -> Vertical.AddressPlacement {
+            Vertical.recipientAddress(Vertical.tokenizeAddress(address), building: Vertical.tokenizeAddress(building),
+                                      x: Postcard.recipientAddressX, top: Postcard.recipientAddressTop, bottom: bottom)
+        }
+        func assertClear(_ placement: Vertical.AddressPlacement, _ label: String) {
+            for column in placement.columns {
+                precondition(column.top >= Postcard.recipientAddressTop - 0.01, "\(label): address starts above 26 mm")
+                precondition(column.bottom <= bottom + 0.01, "\(label): address runs into the printed band (\(column.bottom) mm)")
+                precondition(column.x - column.fontSize / 2 > 40, "\(label): address column too far left")
+            }
+        }
+
+        let short = place("架空県見本市見本町1-1", "")
+        assertClear(short, "short")
+        precondition(short.columns.count == 1 && short.fontSize == Vertical.addressMaxFont && !short.isCramped,
+                     "A short address should keep one full-size column")
+
+        // A long street address with a building: the building goes to the second column, nothing is cramped.
+        let long = place(longMadeUpAddress, longMadeUpBuilding)
+        assertClear(long, "long")
+        precondition(long.columns.count == 2 && long.columns[1].tokens == Vertical.tokenizeAddress(longMadeUpBuilding),
+                     "The building should be the second column")
+        precondition(!long.isCramped && long.fontSize >= Vertical.addressComfortFont, "Long address should not need a warning")
+
+        // A street address too long for one column wraps into two, not inside the 番地, with the building last.
+        let wrappedBuilding = Vertical.tokenizeAddress("さくら館205号室")
+        let wrapped = place("架空道見本市架空区東一条北十三丁目見本公園前サンプル通り1-2-3", "さくら館205号室")
+        assertClear(wrapped, "wrapped")
+        precondition(wrapped.columns.count == 2 && !wrapped.isCramped, "Wrapped address should use two readable columns")
+        precondition(wrapped.columns[1].tokens.suffix(wrappedBuilding.count) == wrappedBuilding[...],
+                     "The building should end the second column")
+        func numberish(_ token: Vertical.Token?) -> Bool { token.map { $0.isDigit || $0 == .hyphen } ?? false }
+        precondition(!(numberish(wrapped.columns[0].tokens.last) && numberish(wrapped.columns[1].tokens.first)),
+                     "Wrapped address broke inside the 番地")
+
+        // Far too long: shrink below the usual minimum rather than cross the band, and say so.
+        let extreme = place(String(repeating: "東", count: 50), "コーポ桜101号室")
+        assertClear(extreme, "extreme")
+        precondition(extreme.columns.count == 2 && extreme.isCramped, "Overlong address should be flagged")
+
+        let building = place("架空県見本市見本町1-1", String(repeating: "館", count: 40))
+        assertClear(building, "long building")
+        precondition(building.isCramped, "Overlong building name should be flagged")
+
+        var card = Recipient.sample
+        card.address1 = longMadeUpAddress
+        card.address2 = longMadeUpBuilding
+        precondition(Postcard.addressWarning(card, settings: PrintSettings()) == nil)
+        card.address1 = String(repeating: "東", count: 50)
+        card.address2 = "コーポ桜101号室"
+        precondition(Postcard.addressWarning(card, settings: PrintSettings()) != nil)
+        print("recipient address: long addresses stay above the \(Postcard.printedBandTop) mm printed band")
     }
 
     @MainActor static func main() throws {
@@ -133,8 +195,16 @@ enum PostcardChecks {
         card.address2 = "Hills A棟 20号室"
         append(card, sender, PrintSettings())
 
+        card.address1 = longMadeUpAddress
+        card.address2 = longMadeUpBuilding
+        append(card, sender, PrintSettings())
+
+        card.address1 = String(repeating: "東", count: 50)
+        card.address2 = "コーポ桜101号室"
+        append(card, sender, PrintSettings())
+
         guard let output = doc.dataRepresentation(), let rendered = PDFDocument(data: output),
-              rendered.pageCount == 9 else { fatalError("Invalid combined PDF") }
+              rendered.pageCount == 11 else { fatalError("Invalid combined PDF") }
         for i in 0..<rendered.pageCount {
             guard let page = rendered.page(at: i)?.pageRef else { fatalError("Missing page") }
             checkInk(page, number: i + 1)
@@ -326,6 +396,13 @@ enum PostcardChecks {
             guard let top = rows.first, let bottom = rows.last else { fatalError("Missing recipient digit") }
             precondition(abs((160 - top) - (bottom - 160)) <= 6, "Recipient digit off center")
         }
+        // Stamp, postmark and the lottery band right of the sender postal boxes stay free of ink.
+        for area in Postcard.printedAreas {
+            let left = area.minY >= Postcard.printedBandTop ? 350 : Int(area.minX * 10)
+            let columns = left..<min(1000, Int(area.maxX * 10))
+            let rows = Int(area.minY * 10)..<min(1480, Int(area.maxY * 10))
+            precondition(!hasInk(columns, rows), "Page \(number): ink inside the printed area \(area)")
+        }
         if number == 7 {
             precondition(!hasInk(0..<390, 680..<1300), "Disabled sender printed")
             precondition(hasInk(460..<540, 310..<960) && !hasInk(545..<700, 310..<960), "Organization off center")
@@ -404,6 +481,10 @@ enum PostcardChecks {
             precondition(!hasInk(700..<795, 260..<1210), "Address used a third column")
             precondition(hasInk(868..<890, 850..<890) && hasInk(894..<912, 850..<890), "Missing horizontal pair")
             precondition(hasInk(303..<337, 680..<1150) && hasInk(258..<292, 750..<1000), "Sender not wrapped")
+        case 10, 11:
+            precondition(hasInk(860..<925, 260..<500), "Missing long recipient address")
+            precondition(!hasInk(600..<1000, 1220..<1480), "Long recipient address ran into the printed band")
+            precondition(!hasInk(700..<760, 260..<1215), "Long address used a third column")
         case 9:
             // Hills spans the column vertically, followed by a separate upright A.
             precondition(hasInk(805..<845, 505..<550) && hasInk(805..<845, 585..<630), "Missing rotated Hills")

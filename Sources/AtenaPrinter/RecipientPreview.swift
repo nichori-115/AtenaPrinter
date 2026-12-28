@@ -23,6 +23,10 @@ struct RecipientPreview: View {
                 if let problem = recipient.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange).fixedSize()
+                } else if let warning = Postcard.addressWarning(recipient, settings: store.settings) {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).fixedSize()
+                        .help("年賀はがきの印刷部分に重ならないよう、住所の文字を小さくしています。住所を短くできないか確認してください。")
                 }
                 if !recipient.isSending {
                     Text(recipient.isMourning ? "喪中・印刷対象外" : "印刷対象外")
