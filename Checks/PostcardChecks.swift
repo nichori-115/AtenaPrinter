@@ -192,7 +192,7 @@ enum PostcardChecks {
         append(card, sender, settings)
 
         card.address1 = "架空区見本1丁目10番20号"
-        card.address2 = "Hills A棟 20号室"
+        card.address2 = "Dummy A棟 20号室"
         append(card, sender, PrintSettings())
 
         card.address1 = longMadeUpAddress

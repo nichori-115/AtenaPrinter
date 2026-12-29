@@ -21,7 +21,7 @@ final class RecipientTests: XCTestCase {
         let other = Recipient.sample
         let filter = RecipientFilter.needsReview
         XCTAssertEqual(filter.rows(in: [other, row], search: ""), [row])
-        row.address1 = "東"
+        row.address1 = "架"
         XCTAssertEqual(filter.rows(in: [other, row], search: "", editing: row.id), [row])
         row.address1 = "架空県見本市"
         XCTAssertTrue(filter.rows(in: [other, row], search: "").isEmpty)
