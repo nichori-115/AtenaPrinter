@@ -42,7 +42,8 @@ cat > "$APP/Contents/Info.plist" <<P
 </dict></plist>
 P
 touch "$APP"
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+codesign --force --sign - "$APP"
+codesign --verify --strict --all-architectures "$APP"
 echo "Built $APP"
 
 if [ "$MAKE_DMG" = "1" ]; then
@@ -51,5 +52,7 @@ if [ "$MAKE_DMG" = "1" ]; then
     ditto "$APP" "$STAGE/AtenaPrinter.app"
     ln -s /Applications "$STAGE/Applications"
     hdiutil create -volname "宛名印刷" -srcfolder "$STAGE" -ov -format UDZO build/AtenaPrinter.dmg
+    codesign --force --sign - --identifier local.atenaprinter.dmg build/AtenaPrinter.dmg
+    codesign --verify build/AtenaPrinter.dmg
     echo "Built build/AtenaPrinter.dmg"
 fi
