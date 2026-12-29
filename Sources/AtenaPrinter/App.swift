@@ -244,7 +244,7 @@ struct RecipientEditor: View {
 
             Section {
                 ZipAddressFields(postalCode: $recipient.postalCode, address: $recipient.address1, focus: $field)
-                TextField("住所", text: $recipient.address1, prompt: Text("架空県見本市見本町1-1"))
+                TextField("住所", text: $recipient.address1, prompt: Text("架空県見本市サンプル町1-2-3"))
                     .focused($field, equals: .address)
                 TextField("建物名・部屋番号", text: $recipient.address2, prompt: Text("〇〇マンション101"))
                     .focused($field, equals: .building)

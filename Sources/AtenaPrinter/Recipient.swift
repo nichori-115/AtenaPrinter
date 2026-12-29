@@ -60,7 +60,7 @@ struct Recipient: Identifiable, Codable, Hashable {
         if postalCode.filter(\.isNumber).count != 7 { return "〒要確認" }
         return nil
     }
-    static let sample = Recipient(postalCode: "1234567", address1: "架空県見本市見本町1-1",
+    static let sample = Recipient(postalCode: "1234567", address1: "架空県見本市サンプル町1-2-3",
                                   lastName: "山田", firstName: "太郎", renmei: [GivenName("花子")])
 
     /// All given names in order (main person first), empty ones removed.

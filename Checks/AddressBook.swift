@@ -58,7 +58,7 @@ enum AddressBookChecks {
         precondition(sampleRows.count == 2)
         precondition(sampleRows[0].lastName == "佐々木" && sampleRows[0].firstName == "健太郎")
         precondition(sampleRows[0].givenNames == ["健太郎", "由美", "翔"])
-        precondition(sampleRows[1].lastName == "田中" && sampleRows[1].postalCode == "2345678")
+        precondition(sampleRows[1].lastName == "田中" && sampleRows[1].postalCode == "9876543")
 
         let foreign = "名前,郵便番号,住所\n山田 太郎,1234567,架空県見本市見本町1-1\n佐藤　花子,2345678,見本市架空町3-1-1"
         let foreignTable = CSVImporter.table(from: foreign)
