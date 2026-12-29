@@ -3,6 +3,16 @@
 連名レイアウトにこだわった、macOS ネイティブ（SwiftUI）の年賀状宛名面印刷アプリです。
 [mcre/address-printing-on-jp-postcards](https://github.com/mcre/address-printing-on-jp-postcards) に着想を得て作成しました。
 
+[![紹介動画（30秒・音声なし）](screenshots/launch-poster.png)](demo/AtenaPrinter-Launch.mp4)
+
+▶ [紹介動画を見る（30秒・音声なし）](demo/AtenaPrinter-Launch.mp4)
+
+![宛先画面。5人連名の入力とはがきのプレビュー](screenshots/app-recipients.png)
+
+![印刷画面。試し刷りから位置補正、本番印刷までの手順](screenshots/app-print.png)
+
+画像と動画に出てくる氏名・住所・郵便番号は、すべて架空のものです。
+
 ![一文字・一文字の名前と二文字名前の配置比較](screenshots/layout-short-name.png)
 
 ![5人連名と「ご家族様」まとめ表示の比較](screenshots/layout-large-family.png)
