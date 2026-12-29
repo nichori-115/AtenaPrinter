@@ -34,7 +34,7 @@ Inspired by [mcre/address-printing-on-jp-postcards](https://github.com/mcre/addr
 macOS 14 以降（Apple Silicon / Intel 両対応）のビルド済みアプリは [Releases](https://github.com/nichori-115/AtenaPrinter/releases/latest) から `AtenaPrinter.dmg` をダウンロードできます。
 
 1. `AtenaPrinter.dmg` を開き、`AtenaPrinter.app` を `Applications` フォルダにドラッグ＆ドロップします。
-2. Developer ID 未署名（ad-hoc 署名）のため、初回起動時に macOS にブロックされた場合は、**システム設定 › プライバシーとセキュリティ** の下に表示される **「このまま開く」** を押すか、ターミナルで以下を実行してください。
+2. 自己署名で、Apple の公証を受けていないため、初回起動時に macOS にブロックされた場合は、**システム設定 › プライバシーとセキュリティ** の下に表示される **「このまま開く」** を押すか、ターミナルで以下を実行してください。
    ```bash
    xattr -cr /Applications/AtenaPrinter.app
    ```
