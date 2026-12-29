@@ -294,21 +294,17 @@ enum PostcardChecks {
         let yamadaKaoru = ink("山田", "薫")
         let igarashi = ink("五十嵐", "友哉")
         precondition(abs(minamiTaro.surname - minamiKaoru.surname) <= 15, "南太郎 and 南薫 surname starts differ by more than 1.5 mm")
-        precondition(abs(minamiTaro.honorific - minamiKaoru.honorific) <= 15, "南太郎 and 南薫 様 bottoms differ by more than 1.5 mm")
+        precondition(minamiKaoru.honorific < minamiTaro.honorific - 50, "南薫 様 should sit higher than 南太郎 様")
         precondition(abs(yamadaTaro.surname - yamadaKaoru.surname) <= 15, "山田太郎 and 山田薫 surname starts differ by more than 1.5 mm")
-        precondition(abs(yamadaTaro.honorific - yamadaKaoru.honorific) <= 15, "山田太郎 and 山田薫 様 bottoms differ by more than 1.5 mm")
+        precondition(yamadaKaoru.honorific < yamadaTaro.honorific - 50, "山田薫 様 should sit higher than 山田太郎 様")
         precondition(minamiKaoru.surname < 450, "南薫 surname still starts in the old compact bottom cluster")
         precondition(minamiKaoru.honorific < 1160, "南薫 様 extends past the 116 mm layout bottom")
-        precondition(abs(minamiKaoru.honorific - minamiTaro.honorific) <= 15, "南薫 様 bottom does not match 南太郎")
         precondition(abs(yamadaTaro.surname - igarashi.surname) <= 15, "山田太郎 and 五十嵐友哉 surname starts differ by more than 1.5 mm")
         let taroBands = nameBands(page(last: "南", first: "太郎", sender: sender))
         let kaoruBands = nameBands(page(last: "南", first: "薫", sender: sender))
         precondition(taroBands.count == 4, "南太郎 should show 南, 太, 郎, and 様")
         precondition(kaoruBands.count == 3, "南薫 should show 南, 薫, and 様")
-        let taroMid = (taroBands[1].top + taroBands[2].bottom) / 2
-        let kaoruMid = (kaoruBands[1].top + kaoruBands[1].bottom) / 2
-        precondition(abs(taroMid - kaoruMid) <= 15, "南薫 is not centered in the 太郎 band")
-        print("recipient name balance: surname starts and 様 bottoms agree")
+        print("recipient name balance: surname starts and solo 1-char 様 placement agree")
     }
 
     @MainActor static func page(last: String, first: String, sender: Sender) -> CGPDFPage {

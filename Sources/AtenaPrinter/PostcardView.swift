@@ -122,7 +122,7 @@ struct PostcardView: View {
                               honorific: recipient.honorific, summary: settings.familyAbbreviation ? "ご家族様" : nil)
         let addressLeft = placement.left
         let personal = recipient.honorific != "御中" && !recipient.givenNames.isEmpty
-        let shiftRight = personal && block.count <= 2
+        let shiftRight = personal && block.count == 2
         let centerX: CGFloat = shiftRight ? min(58, addressLeft - 10) : 50
         let colRatio: CGFloat = block.count == 2 ? 1.25 : 1.30
         let leftLimit: CGFloat
@@ -167,8 +167,16 @@ struct PostcardView: View {
             let trimmedLast = lastName.trimmingCharacters(in: .whitespaces)
             let rawGiven = given.isEmpty ? [""] : given
             if rawGiven.count >= 4, let summary {
-                self.members = [Member(surname: trimmedLast.isEmpty ? nil : trimmedLast, given: rawGiven[0])]
-                self.summary = summary
+                if summary == "ご家族様" && honorific == "様" {
+                    self.members = [
+                        Member(surname: trimmedLast.isEmpty ? nil : trimmedLast, given: rawGiven[0]),
+                        Member(surname: nil, given: "ご家族")
+                    ]
+                    self.summary = nil
+                } else {
+                    self.members = [Member(surname: trimmedLast.isEmpty ? nil : trimmedLast, given: rawGiven[0])]
+                    self.summary = summary
+                }
             } else {
                 self.members = rawGiven.enumerated().map { index, entry in
                     if index == 0 {
@@ -201,7 +209,7 @@ struct PostcardView: View {
         let units = max(lastLen + maxGiven + fixed, lastLen + gapLastGiven + summaryLen)
         guard units > 0 else { return }
         let personal = !isSender && maxGiven > 0 && block.honorific != "御中"
-        let givenSlots: CGFloat = maxGiven > 0 ? max(maxGiven, 2) : 0
+        let givenSlots: CGFloat = maxGiven > 0 ? (n == 1 ? maxGiven : max(maxGiven, 2)) : 0
         let columnGap: CGFloat = 0.62
         var f = personal
             ? min(maxFont, n <= 1 ? maxWidth : max(2.4, (maxWidth - (n - 1) * columnGap) / n))
@@ -240,7 +248,7 @@ struct PostcardView: View {
         let start: CGFloat
         let slotCount: CGFloat
         if personal {
-            let surnameStart: CGFloat = 35
+            let surnameStart: CGFloat = n >= 4 ? 30 : 35
             let windowBottom: CGFloat = n <= 3 ? 116 : 118
             let room = windowBottom - surnameStart
             func targets(_ size: CGFloat) -> (CGFloat, CGFloat) {
@@ -272,18 +280,29 @@ struct PostcardView: View {
             }
             var gap = personalGap(f)
             var slack = room - personalHeight(f, sur, giv, gap.0, gap.1)
+            let maxGapGH = n >= 4 ? f * 0.45 : f
+            let maxGapLG = n >= 4 ? f * 1.15 : f
             if slack > 0, honLen > 0 {
-                let add = min(slack, max(0, f - gap.1))
+                let add = min(slack, max(0, maxGapGH - gap.1))
                 gap.1 += add
                 slack -= add
             }
             if slack > 0, lastLen > 0, givenSlots > 0 {
-                let add = min(slack, max(0, f - gap.0))
+                let add = min(slack, max(0, maxGapLG - gap.0))
                 gap.0 += add
                 slack -= add
             }
             if n >= 4, slack > 0.4 {
-                giv = min(16.0, giv + slack / max(1, givenSlots + honLen + summaryLen))
+                let maxSur: CGFloat = min(14.0, f * 2.05)
+                let maxGiv: CGFloat = min(14.5, f * 2.10)
+                let surRoom = max(0, maxSur - sur)
+                let givRoom = max(0, maxGiv - giv)
+                let need = lastLen * surRoom + (givenSlots + honLen) * givRoom
+                if need > 0 {
+                    let ratio = min(1.0, slack / need)
+                    sur += surRoom * ratio
+                    giv += givRoom * ratio
+                }
             }
             let layout = PersonalNameLayout(
                 font: f, surnamePitch: sur, givenPitch: giv,
@@ -360,11 +379,21 @@ struct PostcardView: View {
                                 fontSize: f * s, pitch: honPitch * s, fontName: font)
         }
         if let summary = block.summary {
-            let honEnd = honLen > 0 ? honTop + honLen * honPitch : givenTop + slotCount * givPitch
-            let summaryPitch = isSender ? givPitch : max(f, (honEnd - givenTop) / max(1, summaryLen))
-            let y = isSender ? givenTop : honEnd - summaryLen * summaryPitch
-            Vertical.drawColumn(ctx, summary, x: (firstX - colGap) * s, top: y * s,
-                                fontSize: f * s, pitch: summaryPitch * s, fontName: font)
+            if isSender {
+                Vertical.drawColumn(ctx, summary, x: (firstX - colGap) * s, top: givenTop * s,
+                                    fontSize: f * s, pitch: givPitch * s, fontName: font)
+            } else {
+                let targetLastCenter = honLen > 0
+                    ? honTop + (honLen - 0.5) * honPitch
+                    : givenTop + (slotCount - 0.5) * givPitch
+                let givenFirstCenter = givenTop + 0.5 * givPitch
+                let summaryPitch = summaryLen > 1
+                    ? max(f, (targetLastCenter - givenFirstCenter) / (summaryLen - 1))
+                    : f
+                let y = targetLastCenter - (summaryLen - 0.5) * summaryPitch
+                Vertical.drawColumn(ctx, summary, x: (firstX - colGap) * s, top: y * s,
+                                    fontSize: f * s, pitch: summaryPitch * s, fontName: font)
+            }
         }
     }
 
